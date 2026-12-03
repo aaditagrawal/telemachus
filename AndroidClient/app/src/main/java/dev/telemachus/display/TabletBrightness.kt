@@ -12,10 +12,16 @@ internal object TabletBrightness {
 
     fun fromSystemValue(value: Int): Int = (value.coerceIn(1, 255) * 100f / 255f).roundToInt().coerceIn(1, 100)
 
-    fun restore(level: Int, write: (Int) -> Boolean): Int? =
-        if (isValid(level) && write(level)) level else null
+    fun restore(
+        level: Int,
+        write: (Int) -> Boolean,
+    ): Int? = if (isValid(level) && write(level)) level else null
 
-    fun change(level: Int, write: (Int) -> Boolean, remember: (Int) -> Unit) {
+    fun change(
+        level: Int,
+        write: (Int) -> Boolean,
+        remember: (Int) -> Unit,
+    ) {
         if (isValid(level) && write(level)) remember(level)
     }
 }

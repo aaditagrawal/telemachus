@@ -641,14 +641,19 @@ class MainActivity : AppCompatActivity() {
 
         view.findViewById<View>(R.id.brightnessPermissionButton).setOnClickListener {
             dialog.dismiss()
-            val intent = Intent(
-                Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                Uri.fromParts("package", packageName, null),
-            )
+            val intent =
+                Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.fromParts("package", packageName, null),
+                )
             try {
                 startActivity(intent)
             } catch (_: android.content.ActivityNotFoundException) {
-                android.widget.Toast.makeText(this, R.string.brightness_settings_unavailable, android.widget.Toast.LENGTH_LONG)
+                android.widget.Toast.makeText(
+                    this,
+                    R.string.brightness_settings_unavailable,
+                    android.widget.Toast.LENGTH_LONG,
+                )
                     .show()
             }
         }
@@ -955,10 +960,11 @@ class MainActivity : AppCompatActivity() {
         brightnessClient?.onTabletBrightnessReady = {
             runOnUiThread {
                 if (streamClient === brightnessClient && isConnected && Settings.System.canWrite(this)) {
-                    val restored = TabletBrightness.restore(
-                        brightnessPrefs.getInt("global_brightness", 0),
-                        ::setSystemBrightness,
-                    )
+                    val restored =
+                        TabletBrightness.restore(
+                            brightnessPrefs.getInt("global_brightness", 0),
+                            ::setSystemBrightness,
+                        )
                     brightnessClient?.reportTabletBrightness(restored ?: systemBrightnessPercent())
                 }
             }

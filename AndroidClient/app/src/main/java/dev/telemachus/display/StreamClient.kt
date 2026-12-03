@@ -46,6 +46,7 @@ class StreamClient(
     var onServerShutdown: (() -> Unit)? = null
     var onTabletBrightnessReady: (() -> Unit)? = null
     var onTabletBrightness: ((Int) -> Unit)? = null
+
     @Volatile private var brightnessAccepted = false
     private var brightnessOffered = false
 
