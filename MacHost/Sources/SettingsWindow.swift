@@ -942,17 +942,12 @@ struct SettingsView: View {
                             FrostedGroupBox(title: "Tablet Brightness", icon: "sun.max") {
                                 HStack {
                                     Slider(value: Binding(
-                                        get: { Double(settings.tabletBrightness == TabletBrightness.system
-                                            ? 50 : settings.tabletBrightness ?? 50) },
+                                        get: { Double(settings.tabletBrightness ?? level) },
                                         set: { settings.setTabletBrightness(UInt8($0), session: session) }
                                     ), in: 1...100, step: 1)
                                     .accessibilityLabel("Tablet brightness")
-                                    Text(level == TabletBrightness.system ? "System" : "\(level)%")
+                                    Text("\(level)%")
                                         .monospacedDigit()
-                                    Button("Use System") {
-                                        settings.setTabletBrightness(TabletBrightness.system, session: session)
-                                    }
-                                    .disabled(level == TabletBrightness.system)
                                 }
                             }
                         }

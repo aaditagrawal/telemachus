@@ -67,18 +67,26 @@ the bridge and relaunch the Android receiver automatically.
 
 ## Tablet brightness
 
-While a compatible Android receiver is connected, open the Mac app's settings
-and use **Tablet Brightness**. **Use System** clears the app-only override.
-The Android receiver remembers its own last setting and reports it on the next
-supported connection, including after app restarts. The override applies only
-to the receiver window while streaming; it does not change the Android system
-setting or Mac display brightness. No new Android permission is needed.
+On Android, open Telemachus settings, choose **System brightness access**, and
+grant permission to modify system settings. Reconnect the tablet, then use
+**Tablet Brightness** in the macOS settings. This changes the Android tablet's
+system-wide brightness, not the Mac display. A successful change is saved on
+that tablet and restored when it reconnects to a compatible host, including
+after app restarts. With no saved value, the app reads the current level
+without changing it.
 
-To verify on hardware, set a distinctive level, disconnect and check that the
-system brightness returns, then reconnect and confirm the prior level and
-slider value return. Repeat over USB and authenticated Wi-Fi, restart both apps,
-and try another tablet or **Use System**. Older versions and the Linux receiver
-keep their existing behavior and do not display the brightness controls.
+Telemachus does not change Adaptive Brightness. If enabled, Android may
+adjust the level afterward. Disconnecting does not reset the system setting.
+Revoke the Android access to disable remote changes and restoration; the
+app does not request permission automatically. Older receivers, older Mac
+hosts, and the Linux receiver keep their existing behavior.
+
+To verify on hardware, grant access, set a distinctive level and confirm the
+Android system brightness slider reflects it. Disconnect, change system
+brightness manually, then reconnect and check that the saved Telemachus
+level returns. Repeat over USB and authenticated Wi-Fi, including app
+restarts and a second tablet. Revoke access and confirm reconnect does not
+change brightness.
 
 ## Requirements
 

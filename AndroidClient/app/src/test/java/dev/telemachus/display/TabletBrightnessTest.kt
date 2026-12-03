@@ -1,25 +1,36 @@
 package dev.telemachus.display
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TabletBrightnessTest {
     @Test
-    fun missingAndInvalidValuesPreserveSystemBrightness() {
-        assertEquals(TabletBrightness.SYSTEM, TabletBrightness.saved(null))
-        assertEquals(TabletBrightness.SYSTEM, TabletBrightness.saved(0))
-        assertEquals(TabletBrightness.SYSTEM, TabletBrightness.saved(101))
-        assertFalse(TabletBrightness.isValid(254))
-        assertEquals(-1f, TabletBrightness.windowValue(TabletBrightness.SYSTEM), 0f)
+    fun mapsSliderToSystemBrightnessRange() {
+        assertEquals(3, TabletBrightness.toSystemValue(1))
+        assertEquals(255, TabletBrightness.toSystemValue(100))
+        assertEquals(37, TabletBrightness.fromSystemValue(TabletBrightness.toSystemValue(37)))
     }
 
     @Test
-    fun aRememberedLevelRoundTripsToTheReceiverWindow() {
-        val saved = TabletBrightness.saved(37)
+    fun missingOrInvalidPreferenceDoesNotWrite() {
+        val writes = mutableListOf<Int>()
+        val write: (Int) -> Boolean = { writes.add(it) }
+        assertNull(TabletBrightness.restore(0, write))
+        assertNull(TabletBrightness.restore(101, write))
+        assertEquals(listOf<Int>(), writes)
+    }
+
+    @Test
+    fun remembersOnlySuccessfulWritesAndRestoresThemOnReconnect() {
+        var saved = 0
+        TabletBrightness.change(36, { false }) { saved = it }
+        assertEquals(0, saved)
+        TabletBrightness.change(37, { true }) { saved = it }
         assertEquals(37, saved)
-        assertEquals(0.37f, TabletBrightness.windowValue(saved), 0.0001f)
-        assertEquals(0.01f, TabletBrightness.windowValue(1), 0.0001f)
-        assertEquals(1f, TabletBrightness.windowValue(100), 0.0001f)
+        val applied = mutableListOf<Int>()
+        assertEquals(37, TabletBrightness.restore(saved) { applied.add(it) })
+        assertEquals(listOf(37), applied)
+        assertNull(TabletBrightness.restore(saved) { false })
     }
 }

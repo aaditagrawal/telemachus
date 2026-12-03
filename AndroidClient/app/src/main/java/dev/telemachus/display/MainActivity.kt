@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.MediaFormat
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -263,19 +264,25 @@ class MainActivity : AppCompatActivity() {
         } else {
             window.clearFlags(streamingFlags)
         }
-        // Start from the system value on each connection transition. New
-        // hosts negotiate and restore the tablet's preference afterward.
-        applyTabletBrightness(TabletBrightness.SYSTEM)
     }
 
-    private fun applyTabletBrightness(level: Int) {
-        val attributes = window.attributes
-        val brightness = TabletBrightness.windowValue(level)
-        if (attributes.screenBrightness != brightness) {
-            attributes.screenBrightness = brightness
-            window.attributes = attributes
+    private fun setSystemBrightness(level: Int): Boolean {
+        if (!Settings.System.canWrite(this) || !TabletBrightness.isValid(level)) return false
+        return try {
+            Settings.System.putInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                TabletBrightness.toSystemValue(level),
+            )
+        } catch (_: SecurityException) {
+            false
         }
     }
+
+    private fun systemBrightnessPercent(): Int =
+        TabletBrightness.fromSystemValue(
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128),
+        )
 
     /**
      * Enable fullscreen immersive mode
@@ -632,6 +639,20 @@ class MainActivity : AppCompatActivity() {
         }
         updatePositionSelection(prefs.settingsButtonCorner)
 
+        view.findViewById<View>(R.id.brightnessPermissionButton).setOnClickListener {
+            dialog.dismiss()
+            val intent = Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.fromParts("package", packageName, null),
+            )
+            try {
+                startActivity(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(this, R.string.brightness_settings_unavailable, android.widget.Toast.LENGTH_LONG)
+                    .show()
+            }
+        }
+
         // Setup listeners
         showStatsSwitch.setOnCheckedChangeListener { _, isChecked ->
             prefs.showStatsOverlay = isChecked
@@ -930,14 +951,24 @@ class MainActivity : AppCompatActivity() {
      */
     private fun setupStreamClientCallbacks() {
         val brightnessClient = streamClient
-        brightnessClient?.onTabletBrightness = { level, remember ->
+        val brightnessPrefs = getSharedPreferences("tablet_display", MODE_PRIVATE)
+        brightnessClient?.onTabletBrightnessReady = {
+            runOnUiThread {
+                if (streamClient === brightnessClient && isConnected && Settings.System.canWrite(this)) {
+                    val restored = TabletBrightness.restore(
+                        brightnessPrefs.getInt("global_brightness", 0),
+                        ::setSystemBrightness,
+                    )
+                    brightnessClient?.reportTabletBrightness(restored ?: systemBrightnessPercent())
+                }
+            }
+        }
+        brightnessClient?.onTabletBrightness = { level ->
             runOnUiThread {
                 if (streamClient === brightnessClient && isConnected) {
-                    if (remember) {
-                        getSharedPreferences("tablet_display", MODE_PRIVATE)
-                            .edit().putInt("brightness", level).apply()
+                    TabletBrightness.change(level, ::setSystemBrightness) { applied ->
+                        brightnessPrefs.edit().putInt("global_brightness", applied).apply()
                     }
-                    applyTabletBrightness(level)
                 }
             }
         }
