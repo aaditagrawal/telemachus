@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.MediaFormat
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -264,6 +265,24 @@ class MainActivity : AppCompatActivity() {
             window.clearFlags(streamingFlags)
         }
     }
+
+    private fun setSystemBrightness(level: Int): Boolean {
+        if (!Settings.System.canWrite(this) || !TabletBrightness.isValid(level)) return false
+        return try {
+            Settings.System.putInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                TabletBrightness.toSystemValue(level),
+            )
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    private fun systemBrightnessPercent(): Int =
+        TabletBrightness.fromSystemValue(
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128),
+        )
 
     /**
      * Enable fullscreen immersive mode
@@ -620,6 +639,25 @@ class MainActivity : AppCompatActivity() {
         }
         updatePositionSelection(prefs.settingsButtonCorner)
 
+        view.findViewById<View>(R.id.brightnessPermissionButton).setOnClickListener {
+            dialog.dismiss()
+            val intent =
+                Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.fromParts("package", packageName, null),
+                )
+            try {
+                startActivity(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(
+                    this,
+                    R.string.brightness_settings_unavailable,
+                    android.widget.Toast.LENGTH_LONG,
+                )
+                    .show()
+            }
+        }
+
         // Setup listeners
         showStatsSwitch.setOnCheckedChangeListener { _, isChecked ->
             prefs.showStatsOverlay = isChecked
@@ -917,6 +955,29 @@ class MainActivity : AppCompatActivity() {
      * Wire up all StreamClient callbacks. Used by both USB connect() and wireless connectWireless().
      */
     private fun setupStreamClientCallbacks() {
+        val brightnessClient = streamClient
+        val brightnessPrefs = getSharedPreferences("tablet_display", MODE_PRIVATE)
+        brightnessClient?.onTabletBrightnessReady = {
+            runOnUiThread {
+                if (streamClient === brightnessClient && isConnected && Settings.System.canWrite(this)) {
+                    val restored =
+                        TabletBrightness.restore(
+                            brightnessPrefs.getInt("global_brightness", 0),
+                            ::setSystemBrightness,
+                        )
+                    brightnessClient?.reportTabletBrightness(restored ?: systemBrightnessPercent())
+                }
+            }
+        }
+        brightnessClient?.onTabletBrightness = { level ->
+            runOnUiThread {
+                if (streamClient === brightnessClient && isConnected) {
+                    TabletBrightness.change(level, ::setSystemBrightness) { applied ->
+                        brightnessPrefs.edit().putInt("global_brightness", applied).apply()
+                    }
+                }
+            }
+        }
         streamClient?.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
             val dec = videoDecoder
             if (dec != null) {
@@ -939,6 +1000,7 @@ class MainActivity : AppCompatActivity() {
 
         streamClient?.onConnectionStatus = { connected ->
             runOnUiThread {
+                if (streamClient !== brightnessClient) return@runOnUiThread
                 isConnected = connected
                 setStreamingWindowState(connected)
                 if (connected) {

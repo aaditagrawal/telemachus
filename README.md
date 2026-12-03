@@ -41,6 +41,7 @@ hardware-decoded with MediaCodec on Android.
 - Resolution, refresh rate, bitrate, rotation, HiDPI, and quality controls
 - Live FPS, bitrate, RTT, decoder latency, frame age, and drop diagnostics
 - Guided macOS permission setup and clear Android connection states
+- Tablet brightness control with reconnect memory on compatible Android receivers
 
 ## How it works
 
@@ -63,6 +64,29 @@ The cable carries compressed video through the Android Debug Bridge. Software
 is required on both devices, along with one-time USB-debugging authorization
 and macOS permission grants. After setup, reconnecting the cable can restore
 the bridge and relaunch the Android receiver automatically.
+
+## Tablet brightness
+
+On Android, open Telemachus settings, choose **System brightness access**, and
+grant permission to modify system settings. Reconnect the tablet, then use
+**Tablet Brightness** in the macOS settings. This changes the Android tablet's
+system-wide brightness, not the Mac display. A successful change is saved on
+that tablet and restored when it reconnects to a compatible host, including
+after app restarts. With no saved value, the app reads the current level
+without changing it.
+
+Telemachus does not change Adaptive Brightness. If enabled, Android may
+adjust the level afterward. Disconnecting does not reset the system setting.
+Revoke the Android access to disable remote changes and restoration; the
+app does not request permission automatically. Older receivers, older Mac
+hosts, and the Linux receiver keep their existing behavior.
+
+To verify on hardware, grant access, set a distinctive level and confirm the
+Android system brightness slider reflects it. Disconnect, change system
+brightness manually, then reconnect and check that the saved Telemachus
+level returns. Repeat over USB and authenticated Wi-Fi, including app
+restarts and a second tablet. Revoke access and confirm reconnect does not
+change brightness.
 
 ## Requirements
 

@@ -175,6 +175,65 @@ final class StreamingServerLifecycleTests: XCTestCase {
         wait(for: [disconnected], timeout: 0.5)
     }
 
+    func testBrightnessIsOptInAndOldSessionCannotChangeReplacement() throws {
+        let port = testPort(offset: 7)
+        let server = StreamingServer(port: port)
+        defer { server.stop() }
+        let saved = expectation(description: "tablet reported saved brightness")
+        let replacement = expectation(description: "replacement reported its own brightness")
+        server.onTabletBrightnessChanged = { generation, level in
+            if level == 27 {
+                server.setTabletBrightness(51, generation: generation)
+                saved.fulfill()
+            } else if level == 74 {
+                server.setTabletBrightness(5, generation: generation - 1)
+                server.setTabletBrightness(63, generation: generation)
+                replacement.fulfill()
+            }
+        }
+        try server.start()
+
+        let oldClient = try readyClient(port: port)
+        defer { oldClient.cancel() }
+        XCTAssertEqual(try readBytes(13, from: oldClient).first, 1)
+
+        // An old client gets only display configuration, not the new messages.
+        let unexpected = expectation(description: "old client got a brightness message")
+        unexpected.isInverted = true
+        oldClient.receive(minimumIncompleteLength: 1, maximumLength: 1) { data, _, _, _ in
+            if let data, !data.isEmpty { unexpected.fulfill() }
+        }
+        wait(for: [unexpected], timeout: 0.15)
+
+        let first = try readyClient(port: port)
+        defer { first.cancel() }
+        first.send(content: Data([8, 13]), completion: .contentProcessed { _ in })
+        XCTAssertEqual(try readBytes(14, from: first).last, 13)
+        first.send(content: Data([14]), completion: .contentProcessed { _ in })
+        first.send(content: Data([27]), completion: .contentProcessed { _ in })
+        wait(for: [saved], timeout: 2)
+        XCTAssertEqual(try readBytes(2, from: first), Data([14, 51]))
+
+        let second = try readyClient(port: port)
+        defer { second.cancel() }
+        second.send(content: Data([8, 13]), completion: .contentProcessed { _ in })
+        XCTAssertEqual(try readBytes(14, from: second).last, 13)
+        second.send(content: Data([14, 74]), completion: .contentProcessed { _ in })
+        wait(for: [replacement], timeout: 2)
+        XCTAssertEqual(try readBytes(2, from: second), Data([14, 63]))
+    }
+
+    private func readBytes(_ count: Int, from client: NWConnection) throws -> Data {
+        let read = expectation(description: "received \(count) bytes")
+        var received: Data?
+        client.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
+            received = data
+            read.fulfill()
+        }
+        wait(for: [read], timeout: 2)
+        return try XCTUnwrap(received)
+    }
+
     private func readyClient(port: UInt16) throws -> NWConnection {
         let ready = expectation(description: "client ready")
         var failure: Error?
