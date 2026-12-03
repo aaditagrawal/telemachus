@@ -263,6 +263,18 @@ class MainActivity : AppCompatActivity() {
         } else {
             window.clearFlags(streamingFlags)
         }
+        // Start from the system value on each connection transition. New
+        // hosts negotiate and restore the tablet's preference afterward.
+        applyTabletBrightness(TabletBrightness.SYSTEM)
+    }
+
+    private fun applyTabletBrightness(level: Int) {
+        val attributes = window.attributes
+        val brightness = TabletBrightness.windowValue(level)
+        if (attributes.screenBrightness != brightness) {
+            attributes.screenBrightness = brightness
+            window.attributes = attributes
+        }
     }
 
     /**
@@ -917,6 +929,18 @@ class MainActivity : AppCompatActivity() {
      * Wire up all StreamClient callbacks. Used by both USB connect() and wireless connectWireless().
      */
     private fun setupStreamClientCallbacks() {
+        val brightnessClient = streamClient
+        brightnessClient?.onTabletBrightness = { level, remember ->
+            runOnUiThread {
+                if (streamClient === brightnessClient && isConnected) {
+                    if (remember) {
+                        getSharedPreferences("tablet_display", MODE_PRIVATE)
+                            .edit().putInt("brightness", level).apply()
+                    }
+                    applyTabletBrightness(level)
+                }
+            }
+        }
         streamClient?.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
             val dec = videoDecoder
             if (dec != null) {
@@ -939,6 +963,7 @@ class MainActivity : AppCompatActivity() {
 
         streamClient?.onConnectionStatus = { connected ->
             runOnUiThread {
+                if (streamClient !== brightnessClient) return@runOnUiThread
                 isConnected = connected
                 setStreamingWindowState(connected)
                 if (connected) {

@@ -25,6 +25,9 @@ private enum WireMessage {
     /// it understands type 11. Older hosts consume the offer as 1 unknown byte
     /// and never reply, so the client skips the payload.
     static let deviceInfoCapability: UInt8 = 12
+    // Payload-free offer/accept, then a two-byte brightness message.
+    static let tabletBrightnessCapability: UInt8 = 13
+    static let tabletBrightness: UInt8 = 14
     /// Server→client, payload-free: server shutting down intentionally.
     /// Client should close without attempting reconnect.
     /// Uses the free slot 3 (between touch=2 and ping=4). Do not use 12 —
@@ -91,6 +94,7 @@ class StreamingServer {
     var onServerFailed: ((Error) -> Void)?
     /// Fired when the Android client reports Build.MODEL + max panel Hz.
     var onDeviceInfoReceived: ((String, UInt8) -> Void)?
+    var onTabletBrightnessChanged: ((UInt64, UInt8?) -> Void)?
 
     private let frameQueue = DispatchQueue(label: "frameQueue", qos: .userInteractive)
     private let receiveQueue = DispatchQueue(label: "receiveQueue", qos: .userInteractive)
@@ -123,6 +127,8 @@ class StreamingServer {
     private var waitingForSyncFrame = false
     private var clientSupportsFrameMetadata = false
     private var clientIsAvcOnly = false
+    private var tabletBrightnessOffered = false
+    private var tabletBrightnessLevel: UInt8?
     private var inputBuffer = Data()
     private var expectedAuthToken: Data?
     private var pendingHandshakeTimeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
@@ -289,6 +295,9 @@ class StreamingServer {
         connectionReady = false
         clientSupportsFrameMetadata = false
         clientIsAvcOnly = false
+        tabletBrightnessOffered = false
+        tabletBrightnessLevel = nil
+        onTabletBrightnessChanged?(generation, nil)
         inputBuffer.removeAll(keepingCapacity: true)
         isReceiving = false
         droppedFrames = 0
@@ -329,6 +338,9 @@ class StreamingServer {
         connectionReady = false
         isReceiving = false
         activeConnectionGeneration &+= 1
+        tabletBrightnessOffered = false
+        tabletBrightnessLevel = nil
+        onTabletBrightnessChanged?(activeConnectionGeneration, nil)
         inputBuffer.removeAll(keepingCapacity: true)
         onClientDisconnected?()
     }
@@ -652,6 +664,21 @@ class StreamingServer {
                 connection.send(content: accept, completion: .contentProcessed { _ in })
                 debugLog("Accepted device-info capability; waiting for type 11 payload")
 
+            case WireMessage.tabletBrightnessCapability:
+                consumeInputBytes(1)
+                guard !tabletBrightnessOffered else { continue }
+                tabletBrightnessOffered = true
+                connection.send(content: Data([msgType]), completion: .contentProcessed { _ in })
+
+            case WireMessage.tabletBrightness:
+                guard inputBuffer.count >= 2 else { return }
+                let level = inputByte(at: 1)
+                consumeInputBytes(2)
+                guard tabletBrightnessOffered, tabletBrightnessLevel == nil,
+                      TabletBrightness.isValid(level) else { continue }
+                tabletBrightnessLevel = level
+                onTabletBrightnessChanged?(generation, level)
+
             case WireMessage.clientDeviceInfo:
                 // 66 bytes: 1 type + 64 null-padded model name + 1 refresh rate.
                 guard inputBuffer.count >= 66 else { return }
@@ -666,6 +693,20 @@ class StreamingServer {
                 debugLog("Unknown client input type: \(msgType)")
                 consumeInputBytes(1)
             }
+        }
+    }
+
+    func setTabletBrightness(_ level: UInt8, generation: UInt64) {
+        networkQueue.async { [weak self] in
+            guard let self, !self.isStopped, let connection = self.connection,
+                  self.activeConnectionGeneration == generation,
+                  self.tabletBrightnessOffered, let previous = self.tabletBrightnessLevel,
+                  TabletBrightness.isValid(level), previous != level else { return }
+            self.tabletBrightnessLevel = level
+            connection.send(
+                content: Data([WireMessage.tabletBrightness, level]),
+                completion: .contentProcessed { _ in }
+            )
         }
     }
 

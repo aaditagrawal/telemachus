@@ -41,6 +41,7 @@ hardware-decoded with MediaCodec on Android.
 - Resolution, refresh rate, bitrate, rotation, HiDPI, and quality controls
 - Live FPS, bitrate, RTT, decoder latency, frame age, and drop diagnostics
 - Guided macOS permission setup and clear Android connection states
+- Tablet brightness control with reconnect memory on compatible Android receivers
 
 ## How it works
 
@@ -63,6 +64,21 @@ The cable carries compressed video through the Android Debug Bridge. Software
 is required on both devices, along with one-time USB-debugging authorization
 and macOS permission grants. After setup, reconnecting the cable can restore
 the bridge and relaunch the Android receiver automatically.
+
+## Tablet brightness
+
+While a compatible Android receiver is connected, open the Mac app's settings
+and use **Tablet Brightness**. **Use System** clears the app-only override.
+The Android receiver remembers its own last setting and reports it on the next
+supported connection, including after app restarts. The override applies only
+to the receiver window while streaming; it does not change the Android system
+setting or Mac display brightness. No new Android permission is needed.
+
+To verify on hardware, set a distinctive level, disconnect and check that the
+system brightness returns, then reconnect and confirm the prior level and
+slider value return. Repeat over USB and authenticated Wi-Fi, restart both apps,
+and try another tablet or **Use System**. Older versions and the Linux receiver
+keep their existing behavior and do not display the brightness controls.
 
 ## Requirements
 

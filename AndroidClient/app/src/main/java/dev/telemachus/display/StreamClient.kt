@@ -43,6 +43,8 @@ class StreamClient(
     /** Invoked when the server confirms the stream codec (true = HEVC). */
     var onCodecSelected: ((Boolean) -> Unit)? = null
     var onServerShutdown: (() -> Unit)? = null
+    var onTabletBrightness: ((Int, Boolean) -> Unit)? = null
+    private var brightnessAccepted = false
 
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
     @Volatile var streamCodecIsHevc = true
@@ -135,6 +137,10 @@ class StreamClient(
                 advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
                 advertiseFrameMetadataSupport()
                 offerDeviceInfoCapability()
+                brightnessAccepted = false
+                if (onTabletBrightness != null) {
+                    outputStream?.writeByte(TabletBrightness.CAPABILITY)
+                }
                 isConnected = true
                 lastKeyframeReceivedNs = 0L
                 synchronized(keyframeRequestLock) {
@@ -265,6 +271,10 @@ class StreamClient(
                 advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
                 advertiseFrameMetadataSupport()
                 offerDeviceInfoCapability()
+                brightnessAccepted = false
+                if (onTabletBrightness != null) {
+                    outputStream?.writeByte(TabletBrightness.CAPABILITY)
+                }
                 isConnected = true
                 diagLog("Wireless connected to $host:$port")
                 onConnectionStatus?.invoke(true)
@@ -408,7 +418,39 @@ class StreamClient(
                         MESSAGE_DEVICE_INFO_CAPABILITY -> {
                             // Host accepted our offer — safe to send the payload.
                             diagLog("Host accepted device-info capability")
-                            sendDeviceInfo()
+                            touchScope.launch { sendDeviceInfo() }
+                        }
+
+                        TabletBrightness.CAPABILITY -> {
+                            if (!brightnessAccepted && onTabletBrightness != null) {
+                                val saved = TabletBrightness.saved(
+                                    context?.getSharedPreferences("tablet_display", Context.MODE_PRIVATE)
+                                        ?.getInt("brightness", TabletBrightness.SYSTEM),
+                                )
+                                brightnessAccepted = true
+                                onTabletBrightness?.invoke(saved, false)
+                                val activeSocket = socket
+                                touchScope.launch {
+                                    try {
+                                        if (socket === activeSocket && isConnected) {
+                                            outputStream?.write(
+                                                byteArrayOf(TabletBrightness.LEVEL.toByte(), saved.toByte()),
+                                            )
+                                        }
+                                    } catch (_: IOException) {
+                                        // The connection is closing; never resend on another socket.
+                                    }
+                                }
+                            }
+                        }
+
+                        TabletBrightness.LEVEL -> {
+                            // An old or invalid host cannot apply a setting without negotiation.
+                            if (!brightnessAccepted) break
+                            val level = input.readUnsignedByte()
+                            if (TabletBrightness.isValid(level)) {
+                                onTabletBrightness?.invoke(level, true)
+                            }
                         }
 
                         MESSAGE_SERVER_SHUTDOWN -> {
