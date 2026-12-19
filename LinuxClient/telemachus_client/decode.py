@@ -30,7 +30,7 @@ import subprocess
 import threading
 from collections import deque
 from dataclasses import dataclass, field
-from typing import BinaryIO, Callable, Literal, Optional
+from typing import Callable, Literal, Optional
 
 log = logging.getLogger("telemachus.decode")
 
@@ -292,7 +292,7 @@ class FrameDecoder:
         log.info("ffmpeg backend=%s cmd=%s", backend, " ".join(argv))
         proc = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, bufsize=0,
+            stderr=subprocess.DEVNULL,
         )
         session = _DecoderSession(proc)
         self.proc = proc
@@ -308,19 +308,6 @@ class FrameDecoder:
         )
         self._reader.start()
         self._writer.start()
-
-    @staticmethod
-    def _read_exact(stdout: BinaryIO, n: int, stop: threading.Event) -> Optional[bytes]:
-        buf = bytearray()
-        while len(buf) < n and not stop.is_set():
-            try:
-                chunk = stdout.read(n - len(buf))
-            except (OSError, ValueError):
-                return None
-            if not chunk:
-                return None
-            buf += chunk
-        return bytes(buf) if len(buf) == n else None
 
     def _request_keyframe(self) -> None:
         if self.on_need_keyframe is not None:
@@ -344,8 +331,13 @@ class FrameDecoder:
         stdout = session.proc.stdout
         assert stdout is not None
         while not session.stop.is_set():
-            frame = self._read_exact(stdout, self.frame_len, session.stop)
-            if frame is None:
+            # Popen's buffered reader fills one immutable frame across pipe
+            # reads. A short read means EOF in the middle of a frame.
+            try:
+                frame = stdout.read(self.frame_len)
+            except (OSError, ValueError):
+                break
+            if len(frame) != self.frame_len or session.stop.is_set():
                 break
             with self._lock:
                 if self._slot is not None:
@@ -367,9 +359,7 @@ class FrameDecoder:
                         return
                     payload = session.pending.popleft()
                     session.queued_bytes -= len(payload)
-                # FileIO.write may write fewer bytes than requested. Finish
-                # this entire access unit before starting another one, even
-                # if the queue overflows while this write is in progress.
+                # Finish the access unit even if the queue overflows mid-write.
                 remaining = memoryview(payload)
                 while remaining and not session.stop.is_set():
                     written = stdin.write(remaining)
@@ -377,6 +367,8 @@ class FrameDecoder:
                         raise BrokenPipeError("ffmpeg stdin made no progress")
                     remaining = remaining[written:]
                 if not remaining:
+                    # Never wait for a future frame to flush a small update.
+                    stdin.flush()
                     self.stats.fed += 1
         except (OSError, ValueError):
             self._mark_dead(session)
