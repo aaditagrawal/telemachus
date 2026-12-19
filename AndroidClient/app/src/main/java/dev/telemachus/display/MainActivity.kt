@@ -268,24 +268,6 @@ class MainActivity : AppCompatActivity() {
         window.setFlags(flags, keepScreenOn or secure)
     }
 
-    private fun setSystemBrightness(level: Int): Boolean {
-        if (!Settings.System.canWrite(this) || !TabletBrightness.isValid(level)) return false
-        return try {
-            Settings.System.putInt(
-                contentResolver,
-                Settings.System.SCREEN_BRIGHTNESS,
-                TabletBrightness.toSystemValue(level),
-            )
-        } catch (_: SecurityException) {
-            false
-        }
-    }
-
-    private fun systemBrightnessPercent(): Int =
-        TabletBrightness.fromSystemValue(
-            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128),
-        )
-
     /**
      * Enable fullscreen immersive mode
      * Uses modern WindowInsets API on Android R+ for better system compatibility
@@ -963,53 +945,37 @@ class MainActivity : AppCompatActivity() {
     /**
      * Wire up all StreamClient callbacks. Used by both USB connect() and wireless connectWireless().
      */
-    private fun setupStreamClientCallbacks() {
-        val brightnessClient = streamClient
-        val brightnessPrefs = getSharedPreferences("tablet_display", MODE_PRIVATE)
-        brightnessClient?.onTabletBrightnessReady = {
+    private fun setupStreamClientCallbacks(client: StreamClient) {
+        client.onTabletBrightness = { requested ->
             runOnUiThread {
-                if (streamClient === brightnessClient && isConnected && Settings.System.canWrite(this)) {
-                    val restored =
-                        TabletBrightness.restore(
-                            brightnessPrefs.getInt("global_brightness", 0),
-                            ::setSystemBrightness,
-                        )
-                    brightnessClient?.reportTabletBrightness(restored ?: systemBrightnessPercent())
+                if (streamClient === client && client.brightnessActive) {
+                    client.reportTabletBrightness(TabletBrightness.applyAndRead(this, requested))
                 }
             }
         }
-        brightnessClient?.onTabletBrightness = { level ->
-            runOnUiThread {
-                if (streamClient === brightnessClient && isConnected) {
-                    TabletBrightness.change(level, ::setSystemBrightness) { applied ->
-                        brightnessPrefs.edit().putInt("global_brightness", applied).apply()
-                    }
-                }
-            }
-        }
-        streamClient?.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
+        client.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
             val dec = videoDecoder
             if (dec != null) {
                 dec.decode(frameData, frameSize, timestamp, isKeyframe)
             } else {
                 mainDiag("FRAME DROPPED: videoDecoder is null!")
-                streamClient?.releaseBuffer(frameData)
+                client.releaseBuffer(frameData)
             }
         }
 
         videoDecoder?.onFrameDecoded = { buffer ->
-            streamClient?.releaseBuffer(buffer)
+            client.releaseBuffer(buffer)
         }
 
-        streamClient?.onLatencyMeasured = { rttMs ->
+        client.onLatencyMeasured = { rttMs ->
             runOnUiThread {
                 binding.latencyText.text = String.format(Locale.US, "%.1f ms", rttMs)
             }
         }
 
-        streamClient?.onConnectionStatus = { connected ->
+        client.onConnectionStatus = { connected ->
             runOnUiThread {
-                if (streamClient !== brightnessClient) return@runOnUiThread
+                if (streamClient !== client) return@runOnUiThread
                 setStreamingWindowState(connected)
                 if (connected) {
                     startPingTimer()
@@ -1047,8 +1013,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        streamClient?.onServerShutdown = {
+        client.onServerShutdown = {
             runOnUiThread {
+                if (streamClient !== client) return@runOnUiThread
                 automaticUsbConnect = false
                 autoConnectHandler.removeCallbacks(autoConnectRunnable)
                 log("📴 Server initiated shutdown — closing app")
@@ -1056,7 +1023,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        streamClient?.onDisplaySize = { width, height, rotation ->
+        client.onDisplaySize = { width, height, rotation ->
             mainDiag("onDisplaySize: ${width}x$height @ $rotation°")
             warnIfAvcOnlyWithoutNegotiation()
             displayWidth = width
@@ -1089,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
             log("Display: ${width}x$height @ $rotation°")
         }
 
-        streamClient?.onStats = { fps, mbps ->
+        client.onStats = { fps, mbps ->
             runOnUiThread {
                 binding.fpsText.text = String.format(Locale.US, "%.1f", fps)
                 binding.bitrateText.text = String.format(Locale.US, "%.1f Mbps", mbps)
@@ -1104,12 +1071,13 @@ class MainActivity : AppCompatActivity() {
         deviceName: String,
         macName: String,
     ) {
+        val client = StreamClient(host, port, applicationContext)
+        streamClient = client
+        setupStreamClientCallbacks(client)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 log("Connecting wirelessly to $macName at $host:$port...")
-                streamClient = StreamClient(host, port, applicationContext)
-                setupStreamClientCallbacks()
-                streamClient?.connectWireless(token, deviceName)
+                client.connectWireless(token, deviceName)
                 // NOTE: onConnectSuccess is fired from the onConnectionStatus(true)
                 // listener (above) right after handshake OK — not here. This line
                 // would otherwise run AFTER the receive loop exits, i.e. AFTER
@@ -1134,13 +1102,13 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (isConnected || connectionAttemptInProgress) return
         connectionAttemptInProgress = true
+        val client = StreamClient(host, port, applicationContext)
+        streamClient = client
+        setupStreamClientCallbacks(client)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 log("Connecting to $host:$port...")
-
-                streamClient = StreamClient(host, port, applicationContext)
-                setupStreamClientCallbacks()
-                streamClient?.connect()
+                client.connect()
             } catch (e: Exception) {
                 val errorMessage =
                     when {

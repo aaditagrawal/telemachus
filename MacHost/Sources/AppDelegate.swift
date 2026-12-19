@@ -945,15 +945,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             )
             streamingServer = server
             settings.tabletBrightness = nil
-            settings.tabletBrightnessSession = 0
+            settings.tabletBrightnessSession = nil
             settings.onSetTabletBrightness = { [weak server] level, session in
                 server?.setTabletBrightness(level, generation: session)
             }
             server.onTabletBrightnessChanged = { [weak self] session, level in
                 DispatchQueue.main.async {
                     guard let self, self.serverStartGeneration == generation,
-                          session >= self.settings.tabletBrightnessSession else { return }
-                    self.settings.tabletBrightnessSession = session
+                          session >= (self.settings.tabletBrightnessSession?.connection ?? 0) else { return }
+                    self.settings.tabletBrightnessSession = .init(server: generation, connection: session)
                     self.settings.tabletBrightness = level
                 }
             }

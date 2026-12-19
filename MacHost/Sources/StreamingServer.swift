@@ -133,8 +133,7 @@ class StreamingServer {
     private var waitingForSyncFrame = false
     private var clientSupportsFrameMetadata = false
     private var clientIsAvcOnly = false
-    private var tabletBrightnessOffered = false
-    private var tabletBrightnessLevel: UInt8?
+    private var tabletBrightness: TabletBrightness?
     private var inputBuffer = Data()
     private var expectedAuthToken: Data?
     private var pendingHandshakeTimeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
@@ -301,8 +300,7 @@ class StreamingServer {
         connectionReady = false
         clientSupportsFrameMetadata = false
         clientIsAvcOnly = false
-        tabletBrightnessOffered = false
-        tabletBrightnessLevel = nil
+        tabletBrightness = nil
         onTabletBrightnessChanged?(generation, nil)
         inputBuffer.removeAll(keepingCapacity: true)
         isReceiving = false
@@ -344,8 +342,7 @@ class StreamingServer {
         connectionReady = false
         isReceiving = false
         activeConnectionGeneration &+= 1
-        tabletBrightnessOffered = false
-        tabletBrightnessLevel = nil
+        tabletBrightness = nil
         onTabletBrightnessChanged?(activeConnectionGeneration, nil)
         inputBuffer.removeAll(keepingCapacity: true)
         onClientDisconnected?()
@@ -672,18 +669,25 @@ class StreamingServer {
 
             case WireMessage.tabletBrightnessCapability:
                 consumeInputBytes(1)
-                guard !tabletBrightnessOffered else { continue }
-                tabletBrightnessOffered = true
+                guard tabletBrightness == nil else { continue }
+                tabletBrightness = TabletBrightness()
                 connection.send(content: Data([msgType]), completion: .contentProcessed { _ in })
 
             case WireMessage.tabletBrightness:
                 guard inputBuffer.count >= 2 else { return }
                 let level = inputByte(at: 1)
                 consumeInputBytes(2)
-                guard tabletBrightnessOffered, tabletBrightnessLevel == nil,
-                      TabletBrightness.isValid(level) else { continue }
-                tabletBrightnessLevel = level
-                onTabletBrightnessChanged?(generation, level)
+                guard tabletBrightness != nil else { continue }
+                if level == 0 {
+                    tabletBrightness = nil
+                    onTabletBrightnessChanged?(generation, nil)
+                } else if TabletBrightness.isValid(level) {
+                    if let next = tabletBrightness?.confirm(level) {
+                        sendTabletBrightness(next, on: connection)
+                    } else {
+                        onTabletBrightnessChanged?(generation, level)
+                    }
+                }
 
             case WireMessage.clientDeviceInfo:
                 // 66 bytes: 1 type + 64 null-padded model name + 1 refresh rate.
@@ -706,14 +710,16 @@ class StreamingServer {
         networkQueue.async { [weak self] in
             guard let self, !self.isStopped, let connection = self.connection,
                   self.activeConnectionGeneration == generation,
-                  self.tabletBrightnessOffered, let previous = self.tabletBrightnessLevel,
-                  TabletBrightness.isValid(level), previous != level else { return }
-            self.tabletBrightnessLevel = level
-            connection.send(
-                content: Data([WireMessage.tabletBrightness, level]),
-                completion: .contentProcessed { _ in }
-            )
+                  let next = self.tabletBrightness?.request(level) else { return }
+            self.sendTabletBrightness(next, on: connection)
         }
+    }
+
+    private func sendTabletBrightness(_ level: UInt8, on connection: NWConnection) {
+        connection.send(
+            content: Data([WireMessage.tabletBrightness, level]),
+            completion: .contentProcessed { _ in }
+        )
     }
 
     private func handleTouchMessage(_ data: Data, pointerCount: Int) {

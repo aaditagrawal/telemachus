@@ -44,11 +44,12 @@ class StreamClient(
     /** Invoked when the server confirms the stream codec (true = HEVC). */
     var onCodecSelected: ((Boolean) -> Unit)? = null
     var onServerShutdown: (() -> Unit)? = null
-    var onTabletBrightnessReady: (() -> Unit)? = null
-    var onTabletBrightness: ((Int) -> Unit)? = null
+    internal var onTabletBrightness: ((Int?) -> Unit)? = null
 
-    @Volatile private var brightnessAccepted = false
-    private var brightnessOffered = false
+    private enum class BrightnessAccess { DISABLED, OFFERED, ACCEPTED }
+
+    @Volatile private var brightnessAccess = BrightnessAccess.DISABLED
+    internal val brightnessActive: Boolean get() = isConnected && brightnessAccess == BrightnessAccess.ACCEPTED
 
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
     @Volatile var streamCodecIsHevc = true
@@ -141,7 +142,8 @@ class StreamClient(
                 advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
                 advertiseFrameMetadataSupport()
                 offerDeviceInfoCapability()
-                offerBrightnessCapability()
+                // The manual USB address can also point at an unauthenticated LAN host.
+                if (socket?.inetAddress?.isLoopbackAddress == true) offerBrightnessCapability()
                 isConnected = true
                 lastKeyframeReceivedNs = 0L
                 synchronized(keyframeRequestLock) {
@@ -313,20 +315,20 @@ class StreamClient(
     }
 
     private fun offerBrightnessCapability() {
-        brightnessAccepted = false
-        brightnessOffered = onTabletBrightnessReady != null && context?.let { Settings.System.canWrite(it) } == true
-        if (brightnessOffered) {
+        if (onTabletBrightness != null && context != null && Settings.System.canWrite(context)) {
+            brightnessAccess = BrightnessAccess.OFFERED
             outputStream?.writeByte(TabletBrightness.CAPABILITY)
         }
     }
 
-    fun reportTabletBrightness(level: Int) {
+    internal fun reportTabletBrightness(level: Int?) {
         val activeSocket = socket ?: return
-        if (!brightnessAccepted || !TabletBrightness.isValid(level)) return
+        if (!brightnessActive) return
+        if (level == null) brightnessAccess = BrightnessAccess.DISABLED
         touchScope.launch {
             try {
                 if (socket === activeSocket && isConnected) {
-                    outputStream?.write(byteArrayOf(TabletBrightness.LEVEL.toByte(), level.toByte()))
+                    outputStream?.write(byteArrayOf(TabletBrightness.LEVEL.toByte(), (level ?: 0).toByte()))
                 }
             } catch (_: IOException) {
                 // The connection is closing; never resend on another socket.
@@ -442,15 +444,15 @@ class StreamClient(
                         }
 
                         TabletBrightness.CAPABILITY -> {
-                            if (brightnessOffered && !brightnessAccepted) {
-                                brightnessAccepted = true
-                                onTabletBrightnessReady?.invoke()
+                            if (brightnessAccess == BrightnessAccess.OFFERED) {
+                                brightnessAccess = BrightnessAccess.ACCEPTED
+                                onTabletBrightness?.invoke(null)
                             }
                         }
 
                         TabletBrightness.LEVEL -> {
                             // Fail closed on an unnegotiated host brightness command.
-                            if (!brightnessAccepted) break
+                            if (!brightnessActive) break
                             val level = input.readUnsignedByte()
                             if (TabletBrightness.isValid(level)) onTabletBrightness?.invoke(level)
                         }
@@ -662,6 +664,7 @@ class StreamClient(
 
     fun disconnect() {
         isConnected = false
+        brightnessAccess = BrightnessAccess.DISABLED
         cleanup()
         onConnectionStatus?.invoke(false)
         Log.d(TAG, "Disconnected")

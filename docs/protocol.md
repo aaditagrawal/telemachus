@@ -58,6 +58,8 @@ The first byte is the message type:
 | 10 | Mac to Android | Selected codec |
 | 11 | Android to Mac | Client device info |
 | 12 | Both directions | Device-info capability |
+| 13 | Both directions | Tablet brightness capability (no payload) |
+| 14 | Both directions | Android system brightness (one unsigned byte) |
 
 Types 8 and 9 are opt-in capability messages. A client that supports frame
 metadata sends type 9 (when it has no HEVC decoder) BEFORE type 8, because
@@ -78,6 +80,27 @@ touch and ping payloads are little-endian. Refer to the codec
 implementations and tests for the exact current field layout. Any protocol
 change must add a cross-platform fixture test and describe old/new
 mixed-version behavior here.
+
+## Tablet brightness
+
+Android offers type 13 only after connecting over loopback USB or completing
+wireless authentication, and only with **Modify system settings** access.
+The Mac accepts with type 13. Only then does Android restore the last verified
+level saved on that tablet, if any, and report its current level. Older Macs
+ignore the single offer byte, so there is no restore or report. Older Android
+and Linux clients never offer it and receive neither new message.
+
+Type 14 carries a percentage from 1 to 100. The Mac waits for the first
+report before sending a request. Android checks permission on every write,
+reads the setting back, and replies with the actual percentage. A report of
+zero means access is unavailable: hide the slider until reconnection. Zero
+is never a command. The Mac keeps only the latest slider position while a
+write is outstanding. Disconnect discards this state without changing Android
+brightness or Adaptive Brightness mode.
+
+Example (decimal bytes): Android `[13]`, Mac `[13]`, Android `[14, 27]`, Mac
+`[14, 51]`, Android `[14, 51]`. If permission is then revoked, a Mac request
+`[14, 82]` receives `[14, 0]` and leaves the saved 51% intact.
 
 ## Backpressure and recovery
 

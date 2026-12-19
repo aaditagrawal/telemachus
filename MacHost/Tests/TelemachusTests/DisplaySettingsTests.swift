@@ -26,6 +26,20 @@ final class DisplaySettingsTests: XCTestCase {
         XCTAssertEqual(settings.linuxSSHUser, "")
     }
 
+    func testOldSliderCannotChangeFirstClientOfNewServer() {
+        let settings = DisplaySettings(defaults: defaults)
+        let old = TabletBrightness.Session(server: UUID(), connection: 1)
+        let current = TabletBrightness.Session(server: UUID(), connection: 1)
+        settings.tabletBrightnessSession = current
+        settings.tabletBrightness = 27
+        var sent: [UInt8] = []
+        settings.onSetTabletBrightness = { level, _ in sent.append(level) }
+        settings.setTabletBrightness(51, session: old)
+        XCTAssertEqual(settings.tabletBrightness, 27)
+        settings.setTabletBrightness(82, session: current)
+        XCTAssertEqual(sent, [82])
+    }
+
     func testVirtualDisplayCountIsClampedWhenLoaded() {
         defaults.set(9, forKey: countKey)
         XCTAssertEqual(DisplaySettings(defaults: defaults).virtualDisplayCount, VirtualDisplayManager.maxDisplayCount)

@@ -226,6 +226,54 @@ final class StreamingServerLifecycleTests: XCTestCase {
         XCTAssertEqual(try readBytes(2, from: second), Data([14, 63]))
     }
 
+    // Same bytes as TabletBrightnessTest on Android, including a permission revocation.
+    func testWirelessBrightnessTracksActualLevelAndRevocation() throws {
+        let port = testPort(offset: 8)
+        let token = Data(repeating: 0, count: 32)
+        let server = StreamingServer(port: port, mode: .wireless(authToken: token))
+        defer { server.stop() }
+        let revoked = expectation(description: "revocation hides the slider")
+        var reported: [UInt8] = []
+        var activeSession: UInt64?
+        server.onTabletBrightnessChanged = { [weak server] generation, level in
+            if let level {
+                activeSession = generation
+                reported.append(level)
+                server?.setTabletBrightness(level == 27 ? 51 : 82, generation: generation)
+            } else if generation == activeSession {
+                XCTAssertEqual(reported, [27, 51])
+                revoked.fulfill()
+            }
+        }
+        try server.start()
+        let client = try readyClient(port: port)
+        defer { client.cancel() }
+        client.send(content: handshakeRequest(token: token, name: "test"), completion: .contentProcessed { _ in })
+        XCTAssertEqual(try readBytes(5, from: client), Data([83, 83, 87, 82, 0]))
+        client.send(content: Data([8, 14, 77, 13]), completion: .contentProcessed { _ in })
+        XCTAssertEqual(try readBytes(14, from: client).last, 13)
+        client.send(content: Data([14, 101, 14, 27]), completion: .contentProcessed { _ in })
+        XCTAssertEqual(try readBytes(2, from: client), Data([14, 51]))
+        client.send(content: Data([14, 51]), completion: .contentProcessed { _ in })
+        XCTAssertEqual(try readBytes(2, from: client), Data([14, 82]))
+        client.send(content: Data([14, 0]), completion: .contentProcessed { _ in })
+        wait(for: [revoked], timeout: 2)
+    }
+
+    func testBrightnessCoalescesSliderDragAndAllowsRetryAfterRejectedWrite() {
+        var brightness = TabletBrightness()
+        XCTAssertNil(brightness.request(50))
+        XCTAssertNil(brightness.confirm(27))
+        XCTAssertEqual(brightness.request(51), 51)
+        XCTAssertNil(brightness.request(63))
+        XCTAssertNil(brightness.request(82))
+        XCTAssertEqual(brightness.confirm(51), 82)
+        XCTAssertNil(brightness.confirm(51))
+        XCTAssertEqual(brightness.request(82), 82)
+        XCTAssertNil(brightness.request(51))
+        XCTAssertEqual(brightness.confirm(82), 51)
+    }
+
     private func readBytes(_ count: Int, from client: NWConnection) throws -> Data {
         let read = expectation(description: "received \(count) bytes")
         var received: Data?
