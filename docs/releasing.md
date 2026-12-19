@@ -63,6 +63,59 @@ GitHub release.
 
 ## macOS signing and notarization
 
+### Local builds: keep the same identity across updates
+
+`./scripts/build_mac.sh` works without a certificate. By default (or with
+`TELEMACHUS_SIGNING_IDENTITY=-`) it signs ad hoc and produces an
+`unsigned-source-build` DMG. A changed ad-hoc build can have a new code hash.
+The bundle ID alone cannot preserve macOS privacy (TCC) grants for Screen
+Recording or Accessibility.
+
+For a Mac you build on regularly:
+
+1. Use an existing code signing certificate and private key, such as Apple
+   Development or Developer ID Application. Alternatively, **for your own Mac
+   only**, open **Keychain Access → Certificate Assistant → Create a Certificate**.
+   Give it a unique name (e.g. `Telemachus Local`), choose **Self Signed Root**
+   and **Code Signing**, and save it in your login keychain. If needed, open
+   that certificate's **Trust** settings and set **Code Signing** only to
+   **Always Trust**. Never trust someone else's self-signed certificate.
+2. Run `security find-identity -v -p codesigning`. Pick one valid identity.
+   Keep its certificate and private key; creating another certificate with the
+   same name is not the same identity.
+3. From the repository root, use its full unique name or, preferably, the
+   40-character fingerprint from that list. Repeat the export in new shells.
+
+   ```bash
+   export TELEMACHUS_SIGNING_IDENTITY='Telemachus Local'
+   ./scripts/build_mac.sh
+   codesign --verify --deep --strict --verbose=2 Telemachus.app
+   codesign -d -vv -r- Telemachus.app
+   ```
+
+   Check `Identifier=dev.telemachus.display`, the signing authority and the
+   `designated =>` requirement. Compare the requirement after rebuilding; it
+   should stay the same even when `CDHash` changes. An empty or unusable
+   identity fails the build rather than silently switching to ad hoc.
+4. Quit Telemachus and replace `/Applications/Telemachus.app` with the new
+   bundle before launching and granting permissions. Use that same location
+   and identity on subsequent updates. Test actual screen capture after the
+   next update: a valid signature doesn't guarantee macOS won't prompt again.
+
+Switching from ad hoc or changing identities may require a fresh grant. If an
+old entry looks enabled but capture fails, open **System Settings → Privacy &
+Security → Screen Recording** (or **Screen & System Audio Recording**), remove
+Telemachus with **−**, add the installed app with **+**, then relaunch it.
+Repeat under **Accessibility** only if using tablet touch to control the Mac.
+
+The `mac-universal-local-signed` DMG and app are signed without an Apple
+timestamp, not notarized, and **not for distribution**. The same identity
+setting applies to the Mac build in `scripts/dev-test.sh` and to
+`./scripts/package_mac.sh` with an existing universal binary. Unset
+`TELEMACHUS_SIGNING_IDENTITY` to return to the ad-hoc default.
+
+### Release CI
+
 For a trusted macOS release, configure all of:
 
 - `TELEMACHUS_MACOS_CERTIFICATE_BASE64`: base64-encoded Developer ID
