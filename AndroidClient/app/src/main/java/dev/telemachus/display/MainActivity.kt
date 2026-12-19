@@ -254,16 +254,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Keep the tablet awake and its streamed Mac pixels out of screenshots only while connected. */
-    private fun setStreamingWindowState(enabled: Boolean) {
-        val streamingFlags =
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_SECURE
-        if (enabled) {
-            window.addFlags(streamingFlags)
-        } else {
-            window.clearFlags(streamingFlags)
-        }
+    /** Keep the screen awake while connected, and block capture unless the user opted in. */
+    internal fun setStreamingWindowState(connected: Boolean) {
+        isConnected = connected
+        val keepScreenOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+        val flags =
+            when {
+                !connected -> 0
+                prefs.allowScreenCapture -> keepScreenOn
+                else -> keepScreenOn or secure
+            }
+        window.setFlags(flags, keepScreenOn or secure)
     }
 
     private fun setSystemBrightness(level: Int): Boolean {
@@ -586,6 +588,7 @@ class MainActivity : AppCompatActivity() {
         val view = dialog.findViewById<View>(android.R.id.content)
         view.findViewById<View>(R.id.settingsScrim).setOnClickListener { dialog.dismiss() }
         val showStatsSwitch = view.findViewById<SwitchMaterial>(R.id.showStatsSwitch)
+        val allowScreenCaptureSwitch = view.findViewById<SwitchMaterial>(R.id.allowScreenCaptureSwitch)
         val opacitySlider = view.findViewById<Slider>(R.id.opacitySlider)
         val opacityValue = view.findViewById<TextView>(R.id.opacityValue)
         val resetButton = view.findViewById<View>(R.id.resetPositionButton)
@@ -609,6 +612,7 @@ class MainActivity : AppCompatActivity() {
 
         // Load current settings
         showStatsSwitch.isChecked = prefs.showStatsOverlay
+        allowScreenCaptureSwitch.isChecked = prefs.allowScreenCapture
         opacitySlider.value = prefs.overlayOpacity
         opacityValue.text = "${(prefs.overlayOpacity * 100).toInt()}%"
 
@@ -662,6 +666,11 @@ class MainActivity : AppCompatActivity() {
         showStatsSwitch.setOnCheckedChangeListener { _, isChecked ->
             prefs.showStatsOverlay = isChecked
             updateOverlayVisibility(isChecked)
+        }
+
+        allowScreenCaptureSwitch.setOnCheckedChangeListener { _, isChecked ->
+            prefs.allowScreenCapture = isChecked
+            setStreamingWindowState(isConnected)
         }
 
         opacitySlider.addOnChangeListener { _, value, _ ->
@@ -1001,7 +1010,6 @@ class MainActivity : AppCompatActivity() {
         streamClient?.onConnectionStatus = { connected ->
             runOnUiThread {
                 if (streamClient !== brightnessClient) return@runOnUiThread
-                isConnected = connected
                 setStreamingWindowState(connected)
                 if (connected) {
                     startPingTimer()

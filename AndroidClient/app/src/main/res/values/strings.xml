@@ -51,6 +51,8 @@
     <string name="default_port">54321</string>
     <string name="show_stats">Show Stats</string>
     <string name="stats_description">FPS, bitrate, resolution</string>
+    <string name="allow_screen_capture">Allow Screenshots and Screen Recording</string>
+    <string name="screen_capture_description">Off by default. When on, apps can capture private content on your Mac display. Stays on for all future connections.</string>
     <string name="overlay_opacity">Overlay Opacity</string>
     <string name="opacity_default">80%</string>
     <string name="settings_button_position">Settings Button Position</string>
