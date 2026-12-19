@@ -65,6 +65,14 @@ is required on both devices, along with one-time USB-debugging authorization
 and macOS permission grants. After setup, reconnecting the cable can restore
 the bridge and relaunch the Android receiver automatically.
 
+## Android screen recording
+
+The Android app blocks screenshots and recording while connected by default.
+In **Display settings**, enable **Allow Screenshots and Screen Recording** to
+let other apps capture the mirrored display. This applies immediately and
+stays on across connections, including to other Macs, until you turn it off.
+Device or work-profile policies may still block recording.
+
 ## Tablet brightness
 
 On Android, open Telemachus settings, choose **System brightness access**, and
@@ -163,7 +171,7 @@ on, and USB is the default startup mode.
 
 ## Build from source
 
-Source builds require a full Xcode/Swift toolchain, JDK 17, Android SDK 34, and
+Source builds require a full Xcode/Swift toolchain, JDK 17, Android SDK 37, and
 Android platform tools:
 
 ```bash
@@ -174,9 +182,10 @@ cd telemachus
 ./scripts/install_android.sh
 ```
 
-Install the Mac build in `/Applications` before granting permissions. macOS
-associates Screen Recording and Accessibility permission with that app
-identity.
+Install the Mac build in `/Applications` before granting permissions. The
+default ad-hoc signature can invalidate Screen Recording and Accessibility
+grants after an update. For repeat builds, [set a stable signing identity](docs/releasing.md#local-builds-keep-the-same-identity-across-updates)
+with `TELEMACHUS_SIGNING_IDENTITY` before running `build_mac.sh`.
 
 ## Tested configuration
 

@@ -90,7 +90,7 @@ For a Mac you build on regularly:
    export TELEMACHUS_SIGNING_IDENTITY='Telemachus Local'
    ./scripts/build_mac.sh
    codesign --verify --deep --strict --verbose=2 Telemachus.app
-   codesign -d -vv -r- Telemachus.app
+   codesign -d --verbose=4 -r- Telemachus.app
    ```
 
    Check `Identifier=dev.telemachus.display`, the signing authority and the
