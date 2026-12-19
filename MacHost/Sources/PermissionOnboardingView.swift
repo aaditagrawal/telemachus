@@ -28,6 +28,9 @@ struct TelemachusRootView: View {
                 PermissionOnboardingView(settings: settings)
             }
         }
+        .tint(.signalOrange)
+        .accentColor(.signalOrange)
+        .frame(width: 480, height: SettingsView.preferredHeight)
     }
 }
 
@@ -58,36 +61,25 @@ struct PermissionOnboardingView: View {
     }
 
     var body: some View {
-        ZStack {
-            VisualEffectBlur(material: .sidebar, blendingMode: .behindWindow)
-                .ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                onboardingHeader
-
-                Divider()
-
-                Group {
-                    switch step {
-                    case .screenCapture:
-                        screenCaptureStep
-                    case .accessibility:
-                        accessibilityStep
-                    case .ready:
-                        readyStep
+        VStack(spacing: 0) {
+            onboardingHeader
+            GeometryReader { bounds in
+                ScrollView {
+                    Group {
+                        switch step {
+                        case .screenCapture: screenCaptureStep
+                        case .accessibility: accessibilityStep
+                        case .ready: readyStep
+                        }
                     }
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+                    .id(step)
+                    .transition(.opacity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 42)
-                .padding(.vertical, 32)
-                .id(step)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .leading).combined(with: .opacity)
-                ))
-
-                Divider()
-
+            }
+            Divider()
             HStack {
                 Text("Telemachus only uses these permissions while streaming.")
                     .font(.system(size: 11))
@@ -99,12 +91,10 @@ struct PermissionOnboardingView: View {
                 )
                     .font(.system(size: 11, weight: .medium))
             }
-                .padding(.horizontal, 20)
-                .frame(height: 48)
-                .background(.ultraThinMaterial)
-            }
+            .tint(.primary)
+            .padding(.horizontal, 20)
+            .frame(height: 48)
         }
-        .frame(width: 480, height: 780)
         .onChange(of: settings.hasScreenRecordingPermission) { granted in
             guard granted, step == .screenCapture else { return }
             withAnimation(.easeInOut(duration: 0.25)) {
@@ -120,38 +110,28 @@ struct PermissionOnboardingView: View {
     }
 
     private var onboardingHeader: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 12) {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 40, height: 40)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Set up Telemachus")
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                    Text("SideScreen fork · two permissions, then your tablet is ready.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 21, weight: .semibold)).tracking(-0.45)
+                    Text("Step \(step.number) of \(OnboardingStep.allCases.count)")
+                        .font(.callout).foregroundStyle(.white.opacity(0.75))
                 }
-
                 Spacer()
-
-                Text("Step \(step.number) of \(OnboardingStep.allCases.count)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(.thinMaterial, in: Capsule())
+                DisplayLayers(connection: .idle)
             }
+            .foregroundStyle(.white)
+            .padding(.leading, 16).padding(.trailing, 8)
+            .background(Color.graphite)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
 
             HStack(spacing: 8) {
                 ForEach(OnboardingStep.allCases, id: \.rawValue) { item in
                     VStack(alignment: .leading, spacing: 6) {
                         Capsule()
                             .fill(item.rawValue <= step.rawValue
-                                  ? Color.accentColor
+                                  ? Color.signalOrange
                                   : Color.secondary.opacity(0.18))
                             .frame(height: 3)
                         Text(item.title)
@@ -163,22 +143,15 @@ struct PermissionOnboardingView: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 18)
-        .background(.ultraThinMaterial)
+        .padding(.top, 10)
     }
 
     private var screenCaptureStep: some View {
         VStack(spacing: 24) {
-            permissionIcon(
-                symbol: "rectangle.inset.filled.and.person.filled",
-                color: .accentColor,
-                granted: settings.hasScreenRecordingPermission
-            )
-
             VStack(spacing: 9) {
                 Text("Allow screen capture")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                Text("Telemachus needs \(screenPermissionName) access to send display pixels to your Android tablet.")
+                    .font(.system(size: 24, weight: .semibold))
+                Text("Telemachus needs \(screenPermissionName) access to show your Mac screen on your tablet.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -218,16 +191,10 @@ struct PermissionOnboardingView: View {
 
     private var accessibilityStep: some View {
         VStack(spacing: 24) {
-            permissionIcon(
-                symbol: "hand.tap.fill",
-                color: .blue,
-                granted: settings.hasAccessibilityPermission
-            )
-
             VStack(spacing: 9) {
                 HStack(spacing: 7) {
                     Text("Enable touch control")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .font(.system(size: 24, weight: .semibold))
                     Text("Optional")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -280,12 +247,10 @@ struct PermissionOnboardingView: View {
 
     private var readyStep: some View {
         VStack(spacing: 24) {
-            permissionIcon(symbol: "checkmark", color: .green, granted: true)
-
             VStack(spacing: 9) {
                 Text("Ready for your tablet")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                Text("Telemachus will start over USB and open the connected Android client automatically.")
+                    .font(.system(size: 24, weight: .semibold))
+                Text("Connect your tablet with a USB cable. Telemachus will open the Android app automatically.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -296,30 +261,23 @@ struct PermissionOnboardingView: View {
                 readinessRow(
                     symbol: "rectangle.on.rectangle",
                     title: screenPermissionName,
-                    status: settings.hasScreenRecordingPermission ? "Granted" : "Required",
-                    color: settings.hasScreenRecordingPermission ? .green : .red
+                    status: settings.hasScreenRecordingPermission ? "Granted" : "Required"
                 )
                 Divider().padding(.leading, 38)
                 readinessRow(
                     symbol: "hand.tap",
                     title: "Touch control",
-                    status: settings.hasAccessibilityPermission ? "Enabled" : "Not enabled",
-                    color: settings.hasAccessibilityPermission ? .green : .secondary
+                    status: settings.hasAccessibilityPermission && settings.touchEnabled ? "Enabled" : "Not enabled"
                 )
                 Divider().padding(.leading, 38)
                 readinessRow(
                     symbol: "cable.connector",
                     title: "Connection",
-                    status: "USB",
-                    color: .accentColor
+                    status: "USB"
                 )
             }
             .padding(.horizontal, 14)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08))
-            }
+            .settingsPanel()
 
             Button {
                 if settings.connectionMode != .usb {
@@ -349,30 +307,6 @@ struct PermissionOnboardingView: View {
         }
     }
 
-    private func permissionIcon(symbol: String, color: Color, granted: Bool) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            Circle()
-                .fill(color.opacity(0.12))
-                .frame(width: 78, height: 78)
-                .overlay {
-                    Circle()
-                        .strokeBorder(color.opacity(0.18), lineWidth: 1)
-                }
-
-            Image(systemName: symbol)
-                .font(.system(size: 31, weight: .medium))
-                .foregroundStyle(color)
-                .frame(width: 78, height: 78)
-
-            if granted {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.white, Color.green)
-                    .background(Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(-2))
-            }
-        }
-    }
-
     private func permissionExplanation(rows: [(String, String)]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -389,36 +323,24 @@ struct PermissionOnboardingView: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08))
-        }
+        .settingsPanel()
     }
 
     private func readinessRow(
         symbol: String,
         title: String,
-        status: String,
-        color: Color
+        status: String
     ) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(color)
+                .foregroundStyle(Color.signalOrange)
                 .frame(width: 18)
             Text(title)
                 .font(.system(size: 12))
             Spacer()
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(color)
-                    .frame(width: 6, height: 6)
-                Text(status)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(color)
-            }
+            Text(status)
+                .font(.callout.weight(.medium))
         }
         .frame(height: 42)
     }
