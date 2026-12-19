@@ -937,6 +937,22 @@ struct SettingsView: View {
                             }
                         }
 
+                        if settings.clientConnected, let level = settings.tabletBrightness,
+                           let session = settings.tabletBrightnessSession {
+                            FrostedGroupBox(title: "Tablet Brightness", icon: "sun.max") {
+                                HStack {
+                                    Slider(value: Binding(
+                                        get: { Double(settings.tabletBrightness ?? level) },
+                                        set: { settings.setTabletBrightness(UInt8($0), session: session) }
+                                    ), in: 1...100, step: 1)
+                                    .id(session)
+                                    .accessibilityLabel("Tablet brightness")
+                                    Text("\(level)%")
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+
                         // Performance (when connected)
                         if settings.clientConnected {
                             FrostedGroupBox(title: "Performance", icon: "speedometer") {
@@ -1340,6 +1356,17 @@ class DisplaySettings: ObservableObject {
     // Runtime state (not persisted)
     @Published var displayCreated = false
     @Published var clientConnected = false
+    @Published var tabletBrightness: UInt8?
+    var tabletBrightnessSession: TabletBrightness.Session?
+    var onSetTabletBrightness: ((UInt8, UInt64) -> Void)?
+
+    func setTabletBrightness(_ level: UInt8, session: TabletBrightness.Session) {
+        guard tabletBrightness != nil, tabletBrightnessSession == session,
+              TabletBrightness.isValid(level) else { return }
+        tabletBrightness = level
+        onSetTabletBrightness?(level, session.connection)
+    }
+
     /// Model string reported by the connected Android client (wire type 11).
     @Published var connectedDeviceModel: String?
     /// Max panel refresh rate (Hz) reported by the connected Android client.

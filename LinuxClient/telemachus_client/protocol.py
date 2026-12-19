@@ -316,7 +316,6 @@ def encode_capability(byte: int) -> bytes:
 def is_sync_frame_annexb(payload: bytes) -> bool:
     """Detect a sync frame in a legacy (type-0) Annex-B payload.
 
-    Direct port of ``StreamClient.isSyncFrame`` (StreamClient.kt:690-735):
     HEVC IRAP NAL types 16..21 via ``(header & 0x7E) >> 1``, or H.264 IDR
     via ``(header & 0x1F) == 5``. Used only on the legacy path; type-6
     frames carry an explicit flag.
@@ -324,22 +323,11 @@ def is_sync_frame_annexb(payload: bytes) -> bool:
     size = len(payload)
     i = 0
     while i + 5 < size:
-        start = -1
-        start_len = 0
-        while i + 3 < size:
-            if payload[i] == 0 and payload[i + 1] == 0:
-                if payload[i + 2] == 1:
-                    start = i
-                    start_len = 3
-                    break
-                if i + 3 < size and payload[i + 2] == 0 and payload[i + 3] == 1:
-                    start = i
-                    start_len = 4
-                    break
-            i += 1
+        # Both three- and four-byte start codes end in 00 00 01.
+        start = payload.find(b"\x00\x00\x01", i)
         if start < 0:
             return False
-        nal_start = start + start_len
+        nal_start = start + 3
         if nal_start + 1 >= size:
             return False
         header = payload[nal_start]

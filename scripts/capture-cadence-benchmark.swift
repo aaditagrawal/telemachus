@@ -51,9 +51,10 @@ private struct CadenceStats {
 }
 
 private func stats(for timestamps: [Double], duration: Double) -> CadenceStats {
-    let intervals = zip(timestamps, timestamps.dropFirst())
-        .map { ($1 - $0) * 1_000 }
-        .filter { $0 > 0 && $0 < 1_000 }
+    let deltas = zip(timestamps, timestamps.dropFirst()).map { (previous, current) in
+        (current - previous) * 1_000.0
+    }
+    let intervals = deltas.filter { $0 > 0 && $0 < 1_000 }
     let sorted = intervals.sorted()
     let p95Index = max(0, min(sorted.count - 1, Int(Double(sorted.count) * 0.95)))
 

@@ -27,7 +27,6 @@ class VideoDecoder(
     private var decoderThread: HandlerThread? = null
     private var decoderHandler: Handler? = null
 
-    private var frameCount = 0L
     private var droppedFrames = 0L
     private var staleOutputDrops = 0L
     private var lastStatsTime = System.currentTimeMillis()
@@ -41,8 +40,6 @@ class VideoDecoder(
     private var latencySumNs: Long = 0
     private var latencySamples: Int = 0
     private var latencyMaxNs: Long = 0
-
-    private val frameTimes = ArrayDeque<Long>(120)
 
     private val displayRefreshRate = display?.refreshRate ?: 60f
     private val renderIntervalNs =
@@ -59,9 +56,6 @@ class VideoDecoder(
 
     private var lastKeyframeRequestNs = 0L
 
-    var onFrameRendered: ((Long) -> Unit)? = null
-    var onFrameStats: ((fps: Double, variance: Double) -> Unit)? = null
-    var onFrameDecoded: ((ByteArray) -> Unit)? = null
     var onKeyframeRequired: ((force: Boolean, reason: String) -> Unit)? = null
 
     // Available input buffer indices — fed by onInputBufferAvailable callback
@@ -313,13 +307,12 @@ class VideoDecoder(
 
     fun decode(
         frameData: ByteArray,
-        frameSize: Int = frameData.size,
+        frameSize: Int,
         frameTimestamp: Long = System.nanoTime(),
         isKeyframe: Boolean = false,
     ) {
         if (!isRunning) {
             diagLog("decode called but isRunning=false")
-            onFrameDecoded?.invoke(frameData)
             return
         }
 
@@ -344,17 +337,11 @@ class VideoDecoder(
         val codec =
             decoder ?: run {
                 diagLog("decoder is null in decode()")
-                onFrameDecoded?.invoke(frameData)
                 return
             }
 
         if (needsKeyframe && !isKeyframe) {
-            dropFrame(
-                frameData,
-                isKeyframe,
-                "waiting for keyframe",
-                waitForKeyframe = true,
-            )
+            dropFrame("waiting for keyframe")
             return
         }
 
@@ -368,16 +355,22 @@ class VideoDecoder(
             // layer's throttle and rebuilds the reference within ~100-200 ms,
             // which feels better than a 1-2 s freeze waiting on the next
             // throttled request to land.
-            droppedFrames++
-            if (droppedFrames <= 3L || droppedFrames % 60L == 0L) {
-                diagLog("Dropping frame (no input buffer, dropped=$droppedFrames)")
-            }
-            requestKeyframe("no input buffer", force = true)
-            onFrameDecoded?.invoke(frameData)
+            dropFrame("no input buffer", force = true)
             return
         }
 
         queueFrame(codec, index, frameData, frameSize, frameTimestamp, isKeyframe)
+    }
+
+    private fun dropFrame(
+        reason: String,
+        force: Boolean = false,
+    ) {
+        droppedFrames++
+        if (droppedFrames <= 3L || droppedFrames % 60L == 0L) {
+            diagLog("Dropping frame ($reason, dropped=$droppedFrames)")
+        }
+        requestKeyframe(reason, force)
     }
 
     private fun queueFrame(
@@ -402,29 +395,7 @@ class VideoDecoder(
             needsKeyframe = true
             requestKeyframe("queue input failed")
             Log.e(TAG, "decode direct feed error", e)
-        } finally {
-            onFrameDecoded?.invoke(frameData)
         }
-    }
-
-    private fun dropFrame(
-        frameData: ByteArray,
-        isKeyframe: Boolean,
-        reason: String,
-        waitForKeyframe: Boolean,
-        requestRefresh: Boolean = waitForKeyframe,
-    ) {
-        droppedFrames++
-        if (droppedFrames <= 3L || droppedFrames % 60L == 0L) {
-            diagLog("Dropping frame ($reason, keyframe=$isKeyframe, dropped=$droppedFrames)")
-        }
-        if (waitForKeyframe) {
-            needsKeyframe = true
-        }
-        if (requestRefresh) {
-            requestKeyframe(reason)
-        }
-        onFrameDecoded?.invoke(frameData)
     }
 
     private fun requestKeyframe(
@@ -513,7 +484,6 @@ class VideoDecoder(
             val renderTimeNs = nextRenderTimeNs
             nextRenderTimeNs += renderIntervalNs
             codec.releaseOutputBuffer(index, renderTimeNs)
-            trackFrameTiming(renderTimeNs)
             updateStats()
         } catch (e: Exception) {
             Log.e(TAG, "releaseOutputBuffer failed", e)
@@ -524,28 +494,10 @@ class VideoDecoder(
         }
     }
 
-    private fun trackFrameTiming(timestamp: Long) {
-        frameTimes.addLast(timestamp)
-        if (frameTimes.size > 120) frameTimes.removeFirst()
-
-        if (frameTimes.size >= 60 && frameCount % 60L == 0L) {
-            val deltas = frameTimes.zipWithNext { a, b -> (b - a) / 1_000_000.0 }
-            if (deltas.isNotEmpty()) {
-                val avgDelta = deltas.average()
-                val variance = deltas.map { (it - avgDelta) * (it - avgDelta) }.average()
-                val stdDev = kotlin.math.sqrt(variance)
-                onFrameStats?.invoke(1000.0 / avgDelta, stdDev)
-            }
-        }
-        onFrameRendered?.invoke(timestamp)
-    }
-
     private fun updateStats() {
-        frameCount++
         val now = System.currentTimeMillis()
         val elapsed = now - lastStatsTime
         if (elapsed >= 1000) {
-            frameCount = 0
             droppedFrames = 0
             staleOutputDrops = 0
             lastStatsTime = now

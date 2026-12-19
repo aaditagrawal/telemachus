@@ -41,6 +41,7 @@ hardware-decoded with MediaCodec on Android.
 - Resolution, refresh rate, bitrate, rotation, HiDPI, and quality controls
 - Live FPS, bitrate, RTT, decoder latency, frame age, and drop diagnostics
 - Guided macOS permission setup and clear Android connection states
+- Tablet brightness control with reconnect memory on compatible Android receivers
 
 ## How it works
 
@@ -63,6 +64,37 @@ The cable carries compressed video through the Android Debug Bridge. Software
 is required on both devices, along with one-time USB-debugging authorization
 and macOS permission grants. After setup, reconnecting the cable can restore
 the bridge and relaunch the Android receiver automatically.
+
+## Android screen recording
+
+The Android app blocks screenshots and recording while connected by default.
+In **Display settings**, enable **Allow Screenshots and Screen Recording** to
+let other apps capture the mirrored display. This applies immediately and
+stays on across connections, including to other Macs, until you turn it off.
+Device or work-profile policies may still block recording.
+
+## Tablet brightness
+
+On Android, open Telemachus settings, choose **System brightness access**, and
+grant permission to modify system settings. Reconnect the tablet, then use
+**Tablet Brightness** in the macOS settings. This changes the Android tablet's
+system-wide brightness, not the Mac display. A successful change is saved on
+that tablet and restored when it reconnects to a compatible host, including
+after app restarts. With no saved value, the app reads the current level
+without changing it.
+
+Telemachus does not change Adaptive Brightness. If enabled, Android may
+adjust the level afterward. Disconnecting does not reset the system setting.
+Revoke the Android access to disable remote changes and restoration; the
+app does not request permission automatically. Older receivers, older Mac
+hosts, and the Linux receiver keep their existing behavior.
+
+To verify on hardware, grant access, set a distinctive level and confirm the
+Android system brightness slider reflects it. Disconnect, change system
+brightness manually, then reconnect and check that the saved Telemachus
+level returns. Repeat over USB and authenticated Wi-Fi, including app
+restarts and a second tablet. Revoke access and confirm reconnect does not
+change brightness.
 
 ## Requirements
 
@@ -139,7 +171,7 @@ on, and USB is the default startup mode.
 
 ## Build from source
 
-Source builds require a full Xcode/Swift toolchain, JDK 17, Android SDK 34, and
+Source builds require a full Xcode/Swift toolchain, JDK 17, Android SDK 37, and
 Android platform tools:
 
 ```bash
@@ -150,9 +182,10 @@ cd telemachus
 ./scripts/install_android.sh
 ```
 
-Install the Mac build in `/Applications` before granting permissions. macOS
-associates Screen Recording and Accessibility permission with that app
-identity.
+Install the Mac build in `/Applications` before granting permissions. The
+default ad-hoc signature can invalidate Screen Recording and Accessibility
+grants after an update. For repeat builds, [set a stable signing identity](docs/releasing.md#local-builds-keep-the-same-identity-across-updates)
+with `TELEMACHUS_SIGNING_IDENTITY` before running `build_mac.sh`.
 
 ## Tested configuration
 
@@ -187,6 +220,8 @@ port forwarding. See [docs/threat-model.md](docs/threat-model.md).
 Telemachus optimizes for recency rather than queueing every frame:
 
 - ScreenCaptureKit queue depth is two.
+- The Mac skips encoding until a receiver is ready. On a static desktop,
+  FPS settles near 1 for keepalives. Changes resume at the next refresh tick.
 - Only one encode operation may wait.
 - TCP has Nagle's algorithm disabled.
 - Only one video frame may be in flight.

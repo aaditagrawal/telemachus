@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.MediaFormat
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -253,16 +254,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Keep the tablet awake and its streamed Mac pixels out of screenshots only while connected. */
-    private fun setStreamingWindowState(enabled: Boolean) {
-        val streamingFlags =
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_SECURE
-        if (enabled) {
-            window.addFlags(streamingFlags)
-        } else {
-            window.clearFlags(streamingFlags)
-        }
+    /** Keep the screen awake while connected, and block capture unless the user opted in. */
+    internal fun setStreamingWindowState(connected: Boolean) {
+        isConnected = connected
+        val keepScreenOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+        val flags =
+            when {
+                !connected -> 0
+                prefs.allowScreenCapture -> keepScreenOn
+                else -> keepScreenOn or secure
+            }
+        window.setFlags(flags, keepScreenOn or secure)
     }
 
     /**
@@ -567,6 +570,7 @@ class MainActivity : AppCompatActivity() {
         val view = dialog.findViewById<View>(android.R.id.content)
         view.findViewById<View>(R.id.settingsScrim).setOnClickListener { dialog.dismiss() }
         val showStatsSwitch = view.findViewById<SwitchMaterial>(R.id.showStatsSwitch)
+        val allowScreenCaptureSwitch = view.findViewById<SwitchMaterial>(R.id.allowScreenCaptureSwitch)
         val opacitySlider = view.findViewById<Slider>(R.id.opacitySlider)
         val opacityValue = view.findViewById<TextView>(R.id.opacityValue)
         val resetButton = view.findViewById<View>(R.id.resetPositionButton)
@@ -590,6 +594,7 @@ class MainActivity : AppCompatActivity() {
 
         // Load current settings
         showStatsSwitch.isChecked = prefs.showStatsOverlay
+        allowScreenCaptureSwitch.isChecked = prefs.allowScreenCapture
         opacitySlider.value = prefs.overlayOpacity
         opacityValue.text = "${(prefs.overlayOpacity * 100).toInt()}%"
 
@@ -620,10 +625,34 @@ class MainActivity : AppCompatActivity() {
         }
         updatePositionSelection(prefs.settingsButtonCorner)
 
+        view.findViewById<View>(R.id.brightnessPermissionButton).setOnClickListener {
+            dialog.dismiss()
+            val intent =
+                Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.fromParts("package", packageName, null),
+                )
+            try {
+                startActivity(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(
+                    this,
+                    R.string.brightness_settings_unavailable,
+                    android.widget.Toast.LENGTH_LONG,
+                )
+                    .show()
+            }
+        }
+
         // Setup listeners
         showStatsSwitch.setOnCheckedChangeListener { _, isChecked ->
             prefs.showStatsOverlay = isChecked
             updateOverlayVisibility(isChecked)
+        }
+
+        allowScreenCaptureSwitch.setOnCheckedChangeListener { _, isChecked ->
+            prefs.allowScreenCapture = isChecked
+            setStreamingWindowState(isConnected)
         }
 
         opacitySlider.addOnChangeListener { _, value, _ ->
@@ -894,10 +923,6 @@ class MainActivity : AppCompatActivity() {
                     MediaFormat.MIMETYPE_VIDEO_HEVC
                 }
             videoDecoder = VideoDecoder(holder.surface, displayObj, displayWidth, displayHeight, mime)
-            // Wire up buffer release callback
-            videoDecoder?.onFrameDecoded = { buffer ->
-                streamClient?.releaseBuffer(buffer)
-            }
             videoDecoder?.onKeyframeRequired = { force, reason ->
                 streamClient?.requestKeyframe(force = force, reason = reason)
             }
@@ -916,30 +941,32 @@ class MainActivity : AppCompatActivity() {
     /**
      * Wire up all StreamClient callbacks. Used by both USB connect() and wireless connectWireless().
      */
-    private fun setupStreamClientCallbacks() {
-        streamClient?.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
+    private fun setupStreamClientCallbacks(client: StreamClient) {
+        client.onTabletBrightness = { requested ->
+            runOnUiThread {
+                if (streamClient === client && client.brightnessActive) {
+                    client.reportTabletBrightness(TabletBrightness.applyAndRead(this, requested))
+                }
+            }
+        }
+        client.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
             val dec = videoDecoder
             if (dec != null) {
                 dec.decode(frameData, frameSize, timestamp, isKeyframe)
             } else {
                 mainDiag("FRAME DROPPED: videoDecoder is null!")
-                streamClient?.releaseBuffer(frameData)
             }
         }
 
-        videoDecoder?.onFrameDecoded = { buffer ->
-            streamClient?.releaseBuffer(buffer)
-        }
-
-        streamClient?.onLatencyMeasured = { rttMs ->
+        client.onLatencyMeasured = { rttMs ->
             runOnUiThread {
                 binding.latencyText.text = String.format(Locale.US, "%.1f ms", rttMs)
             }
         }
 
-        streamClient?.onConnectionStatus = { connected ->
+        client.onConnectionStatus = { connected ->
             runOnUiThread {
-                isConnected = connected
+                if (streamClient !== client) return@runOnUiThread
                 setStreamingWindowState(connected)
                 if (connected) {
                     startPingTimer()
@@ -977,8 +1004,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        streamClient?.onServerShutdown = {
+        client.onServerShutdown = {
             runOnUiThread {
+                if (streamClient !== client) return@runOnUiThread
                 automaticUsbConnect = false
                 autoConnectHandler.removeCallbacks(autoConnectRunnable)
                 log("📴 Server initiated shutdown — closing app")
@@ -986,7 +1014,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        streamClient?.onDisplaySize = { width, height, rotation ->
+        client.onDisplaySize = { width, height, rotation ->
             mainDiag("onDisplaySize: ${width}x$height @ $rotation°")
             warnIfAvcOnlyWithoutNegotiation()
             displayWidth = width
@@ -1019,7 +1047,7 @@ class MainActivity : AppCompatActivity() {
             log("Display: ${width}x$height @ $rotation°")
         }
 
-        streamClient?.onStats = { fps, mbps ->
+        client.onStats = { fps, mbps ->
             runOnUiThread {
                 binding.fpsText.text = String.format(Locale.US, "%.1f", fps)
                 binding.bitrateText.text = String.format(Locale.US, "%.1f Mbps", mbps)
@@ -1034,12 +1062,13 @@ class MainActivity : AppCompatActivity() {
         deviceName: String,
         macName: String,
     ) {
+        val client = StreamClient(host, port, applicationContext)
+        streamClient = client
+        setupStreamClientCallbacks(client)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 log("Connecting wirelessly to $macName at $host:$port...")
-                streamClient = StreamClient(host, port, applicationContext)
-                setupStreamClientCallbacks()
-                streamClient?.connectWireless(token, deviceName)
+                client.connectWireless(token, deviceName)
                 // NOTE: onConnectSuccess is fired from the onConnectionStatus(true)
                 // listener (above) right after handshake OK — not here. This line
                 // would otherwise run AFTER the receive loop exits, i.e. AFTER
@@ -1064,13 +1093,13 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (isConnected || connectionAttemptInProgress) return
         connectionAttemptInProgress = true
+        val client = StreamClient(host, port, applicationContext)
+        streamClient = client
+        setupStreamClientCallbacks(client)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 log("Connecting to $host:$port...")
-
-                streamClient = StreamClient(host, port, applicationContext)
-                setupStreamClientCallbacks()
-                streamClient?.connect()
+                client.connect()
             } catch (e: Exception) {
                 val errorMessage =
                     when {

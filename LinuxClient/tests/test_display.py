@@ -63,6 +63,26 @@ def push(disp, sdl, kind, **fields):
     disp.poll()
 
 
+def test_hud_updates_once_per_second_and_toggles_immediately(display, monkeypatch):
+    disp, sdl, _ = display
+    titles = []
+    monkeypatch.setattr(sdl, "SDL_SetWindowTitle", lambda window, title: titles.append(title))
+    monkeypatch.setattr("telemachus_client.display.time.monotonic", lambda: now)
+    now = 0.0
+    push(disp, sdl, sdl.SDL_KEYDOWN, key=sdl.SDLK_F1)
+    for tick in range(501):
+        now = tick / 500
+        disp.set_stats(60 - now, 10, 5)
+    assert len(titles) == 2
+    assert b"60.0 fps" in titles[0] and b"59.0 fps" in titles[1]
+    push(disp, sdl, sdl.SDL_KEYDOWN, key=sdl.SDLK_F1)
+    disp.set_stats(55, 10, 5)
+    assert titles[-1] == b"Telemachus"
+    push(disp, sdl, sdl.SDL_KEYDOWN, key=sdl.SDLK_F1)
+    disp.set_stats(55, 10, 5)
+    assert b"55.0 fps" in titles[-1]
+
+
 @pytest.mark.parametrize("window_size,point,destination", [
     ((64, 48), (16, 12), (0, 0, 64, 48)),
     ((64, 64), (16, 20), (0, 8, 64, 48)),

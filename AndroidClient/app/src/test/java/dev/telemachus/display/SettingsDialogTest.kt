@@ -110,6 +110,41 @@ class SettingsDialogTest {
     }
 
     @Test
+    fun `screen capture requires opt-in and changes immediately without letting the screen sleep`() {
+        val keepScreenOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+
+        fun streamingFlags() = activity.window.attributes.flags and (keepScreenOn or secure)
+
+        activity.setStreamingWindowState(true)
+        val toggle = dialog.findViewById<SwitchMaterial>(R.id.allowScreenCaptureSwitch)
+        assertFalse(toggle.isChecked)
+        assertEquals(keepScreenOn or secure, streamingFlags())
+
+        tap(toggle)
+        assertTrue(PreferencesManager(activity).allowScreenCapture)
+        assertEquals(keepScreenOn, streamingFlags())
+        assertTrue(dialog.isShowing)
+
+        dialog.dismiss()
+        activity.setStreamingWindowState(false)
+        assertEquals(0, streamingFlags())
+        activity.setStreamingWindowState(true)
+        assertEquals(keepScreenOn, streamingFlags())
+        openDialog()
+        val restoredToggle = dialog.findViewById<SwitchMaterial>(R.id.allowScreenCaptureSwitch)
+        assertTrue(restoredToggle.isChecked)
+
+        tap(restoredToggle)
+        assertFalse(PreferencesManager(activity).allowScreenCapture)
+        assertEquals(keepScreenOn or secure, streamingFlags())
+        activity.setStreamingWindowState(false)
+        assertEquals(0, streamingFlags())
+        activity.setStreamingWindowState(true)
+        assertEquals(keepScreenOn or secure, streamingFlags())
+    }
+
+    @Test
     @Config(qualifiers = "w1000dp-h600dp-land-xhdpi")
     fun `landscape content scrolls and a drag leaving the card does not dismiss`() {
         val card = dialog.findViewById<androidx.cardview.widget.CardView>(R.id.settingsCard)

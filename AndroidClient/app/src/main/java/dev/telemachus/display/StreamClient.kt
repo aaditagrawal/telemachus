@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Process
+import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import kotlinx.coroutines.CoroutineScope
@@ -33,8 +34,8 @@ class StreamClient(
 
     @Volatile private var isConnected = false
 
-    // Callback includes actual frame size (may differ from buffer.size due to pooling),
-    // receive timestamp, and whether the frame can restart HEVC decoding.
+    // Only the first frameSize bytes are valid. The receiver reuses the buffer
+    // as soon as this callback returns; MediaCodec copies its input synchronously.
     var onFrameReceived: ((ByteArray, Int, Long, Boolean) -> Unit)? = null
     var onConnectionStatus: ((Boolean) -> Unit)? = null
     var onDisplaySize: ((Int, Int, Int) -> Unit)? = null // width, height, rotation
@@ -43,6 +44,12 @@ class StreamClient(
     /** Invoked when the server confirms the stream codec (true = HEVC). */
     var onCodecSelected: ((Boolean) -> Unit)? = null
     var onServerShutdown: (() -> Unit)? = null
+    internal var onTabletBrightness: ((Int?) -> Unit)? = null
+
+    private enum class BrightnessAccess { DISABLED, OFFERED, ACCEPTED }
+
+    @Volatile private var brightnessAccess = BrightnessAccess.DISABLED
+    internal val brightnessActive: Boolean get() = isConnected && brightnessAccess == BrightnessAccess.ACCEPTED
 
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
     @Volatile var streamCodecIsHevc = true
@@ -60,43 +67,7 @@ class StreamClient(
     private var lastKeyframeRequestNs = 0L
     private var lastKeyframeReceivedNs = 0L
 
-    // Buffer pooling to reduce GC pressure from per-frame allocations
-    // At 60fps with ~100KB frames, this prevents ~6MB/s of allocations
-    private val bufferPool = ArrayDeque<ByteArray>(8)
-    private val poolLock = Any()
-
-    /**
-     * Acquire a buffer from pool or allocate new one if needed
-     * @param minSize Minimum size required for the buffer
-     */
-    private fun acquireBuffer(minSize: Int): ByteArray {
-        synchronized(poolLock) {
-            val iterator = bufferPool.iterator()
-            while (iterator.hasNext()) {
-                val buffer = iterator.next()
-                if (buffer.size >= minSize) {
-                    iterator.remove()
-                    return buffer
-                }
-            }
-        }
-        // No suitable buffer found, allocate new one
-        return ByteArray(minSize)
-    }
-
-    /**
-     * Release a buffer back to the pool for reuse
-     * Called after decode completes via onFrameDecoded callback
-     */
-    fun releaseBuffer(buffer: ByteArray) {
-        synchronized(poolLock) {
-            // Keep pool size limited to prevent memory bloat
-            if (bufferPool.size < 8) {
-                bufferPool.addLast(buffer)
-            }
-            // If pool is full, let buffer be GC'd
-        }
-    }
+    private var frameBuffer = ByteArray(0)
 
     // High-priority thread for touch events to minimize latency
     // Use THREAD_PRIORITY_DISPLAY instead of URGENT_DISPLAY to avoid starving system processes
@@ -135,6 +106,8 @@ class StreamClient(
                 advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
                 advertiseFrameMetadataSupport()
                 offerDeviceInfoCapability()
+                // The manual USB address can also point at an unauthenticated LAN host.
+                if (socket?.inetAddress?.isLoopbackAddress == true) offerBrightnessCapability()
                 isConnected = true
                 lastKeyframeReceivedNs = 0L
                 synchronized(keyframeRequestLock) {
@@ -265,6 +238,7 @@ class StreamClient(
                 advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
                 advertiseFrameMetadataSupport()
                 offerDeviceInfoCapability()
+                offerBrightnessCapability()
                 isConnected = true
                 diagLog("Wireless connected to $host:$port")
                 onConnectionStatus?.invoke(true)
@@ -301,6 +275,28 @@ class StreamClient(
             out.writeByte(MESSAGE_DEVICE_INFO_CAPABILITY)
             out.flush()
             diagLog("Offered device-info capability")
+        }
+    }
+
+    private fun offerBrightnessCapability() {
+        if (onTabletBrightness != null && context != null && Settings.System.canWrite(context)) {
+            brightnessAccess = BrightnessAccess.OFFERED
+            outputStream?.writeByte(TabletBrightness.CAPABILITY)
+        }
+    }
+
+    internal fun reportTabletBrightness(level: Int?) {
+        val activeSocket = socket ?: return
+        if (!brightnessActive) return
+        if (level == null) brightnessAccess = BrightnessAccess.DISABLED
+        touchScope.launch {
+            try {
+                if (socket === activeSocket && isConnected) {
+                    outputStream?.write(byteArrayOf(TabletBrightness.LEVEL.toByte(), (level ?: 0).toByte()))
+                }
+            } catch (_: IOException) {
+                // The connection is closing; never resend on another socket.
+            }
         }
     }
 
@@ -408,7 +404,21 @@ class StreamClient(
                         MESSAGE_DEVICE_INFO_CAPABILITY -> {
                             // Host accepted our offer — safe to send the payload.
                             diagLog("Host accepted device-info capability")
-                            sendDeviceInfo()
+                            touchScope.launch { sendDeviceInfo() }
+                        }
+
+                        TabletBrightness.CAPABILITY -> {
+                            if (brightnessAccess == BrightnessAccess.OFFERED) {
+                                brightnessAccess = BrightnessAccess.ACCEPTED
+                                onTabletBrightness?.invoke(null)
+                            }
+                        }
+
+                        TabletBrightness.LEVEL -> {
+                            // Fail closed on an unnegotiated host brightness command.
+                            if (!brightnessActive) break
+                            val level = input.readUnsignedByte()
+                            if (TabletBrightness.isValid(level)) onTabletBrightness?.invoke(level)
                         }
 
                         MESSAGE_SERVER_SHUTDOWN -> {
@@ -431,6 +441,7 @@ class StreamClient(
                     Log.e(TAG, "❌ Read error", e)
                 }
             } finally {
+                frameBuffer = ByteArray(0)
                 disconnect()
             }
         }
@@ -566,7 +577,10 @@ class StreamClient(
             isKeyframe = (flags and FRAME_FLAG_KEYFRAME) != 0
         }
 
-        val frameData = acquireBuffer(frameSize)
+        if (frameBuffer.size < frameSize) {
+            frameBuffer = ByteArray(maxOf(frameSize, (frameBuffer.size * 2).coerceAtMost(MAX_FRAME_SIZE)))
+        }
+        val frameData = frameBuffer
         input.readFully(frameData, 0, frameSize)
 
         if (!hasMetadata && !isKeyframe) {
@@ -587,12 +601,7 @@ class StreamClient(
             diagLog("Frames received: $diagFrameCount")
         }
 
-        val callback = onFrameReceived
-        if (callback != null) {
-            callback.invoke(frameData, frameSize, receiveTimestamp, isKeyframe)
-        } else {
-            releaseBuffer(frameData)
-        }
+        onFrameReceived?.invoke(frameData, frameSize, receiveTimestamp, isKeyframe)
         updateStats(frameSize)
     }
 
@@ -618,6 +627,7 @@ class StreamClient(
 
     fun disconnect() {
         isConnected = false
+        brightnessAccess = BrightnessAccess.DISABLED
         cleanup()
         onConnectionStatus?.invoke(false)
         Log.d(TAG, "Disconnected")
