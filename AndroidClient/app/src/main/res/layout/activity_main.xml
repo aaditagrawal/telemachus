@@ -36,8 +36,8 @@
         android:layout_margin="16dp"
         android:elevation="8dp"
         android:visibility="gone"
-        app:cardCornerRadius="20dp"
-        app:cardBackgroundColor="#CC000000"
+        app:cardCornerRadius="14dp"
+        app:cardBackgroundColor="@color/panel"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
@@ -45,7 +45,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:padding="12dp"
+            android:paddingVertical="8dp"
+            android:paddingHorizontal="12dp"
             android:gravity="center_vertical">
 
             <!-- FPS Indicator -->
@@ -54,20 +55,8 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:layout_marginEnd="16dp">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/stats_fps"
-                    android:textColor="#88FFFFFF"
-                    android:textSize="11sp" />
-                <TextView
-                    android:id="@+id/fpsText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/placeholder_dashes"
-                    android:textColor="#4CAF50"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                <TextView style="@style/MetricName" android:text="@string/stats_fps" />
+                <TextView android:id="@+id/fpsText" style="@style/MetricValue" android:minWidth="36dp" />
             </LinearLayout>
 
             <!-- Bitrate Indicator -->
@@ -76,20 +65,8 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:layout_marginEnd="16dp">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/stats_bitrate"
-                    android:textColor="#88FFFFFF"
-                    android:textSize="11sp" />
-                <TextView
-                    android:id="@+id/bitrateText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/placeholder_dashes"
-                    android:textColor="#2196F3"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                <TextView style="@style/MetricName" android:text="@string/stats_bitrate" />
+                <TextView android:id="@+id/bitrateText" style="@style/MetricValue" android:minWidth="76dp" />
             </LinearLayout>
 
             <!-- Resolution Indicator -->
@@ -98,20 +75,8 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:layout_marginEnd="16dp">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/stats_resolution"
-                    android:textColor="#88FFFFFF"
-                    android:textSize="11sp" />
-                <TextView
-                    android:id="@+id/resolutionText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/placeholder_dashes"
-                    android:textColor="#FF9800"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                <TextView style="@style/MetricName" android:text="@string/stats_resolution" />
+                <TextView android:id="@+id/resolutionText" style="@style/MetricValue" />
             </LinearLayout>
 
             <!-- RTT Latency Indicator -->
@@ -119,20 +84,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/stats_rtt"
-                    android:textColor="#88FFFFFF"
-                    android:textSize="11sp" />
-                <TextView
-                    android:id="@+id/latencyText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/placeholder_dashes"
-                    android:textColor="#E91E63"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                <TextView style="@style/MetricName" android:text="@string/stats_rtt" />
+                <TextView android:id="@+id/latencyText" style="@style/MetricValue" android:minWidth="55dp" />
             </LinearLayout>
 
         </LinearLayout>
@@ -147,7 +100,7 @@
         android:elevation="8dp"
         android:visibility="gone"
         app:cardCornerRadius="28dp"
-        app:cardBackgroundColor="#CC000000"
+        app:cardBackgroundColor="@color/panel"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
@@ -165,15 +118,12 @@
         android:id="@+id/settingsPanel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="24dp"
-        android:layout_marginEnd="24dp"
-        android:layout_marginTop="20dp"
-        android:layout_marginBottom="20dp"
-        android:elevation="24dp"
-        app:cardCornerRadius="28dp"
-        app:cardBackgroundColor="#F512181C"
-        app:cardElevation="18dp"
-        app:layout_constraintWidth_max="680dp"
+        android:layout_margin="16dp"
+        app:layout_constrainedHeight="true"
+        app:cardCornerRadius="14dp"
+        app:cardBackgroundColor="@color/panel"
+        app:cardElevation="12dp"
+        app:layout_constraintWidth_max="504dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -188,103 +138,82 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="40dp"
-            android:paddingTop="32dp"
-            android:paddingEnd="40dp"
-            android:paddingBottom="28dp">
+            android:orientation="vertical">
 
-            <ImageView
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/app_name"
-                android:src="@mipmap/ic_launcher"
-                android:layout_marginBottom="20dp" />
-
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/wordmark"
-                android:textColor="#65D992"
-                android:textSize="11sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.16"
-                android:gravity="center"
-                android:layout_marginBottom="10dp" />
+                android:gravity="center_vertical"
+                android:background="#131417"
+                android:paddingStart="24dp"
+                android:paddingEnd="0dp">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingVertical="18dp">
+                    <TextView
+                        style="@style/PanelTitle"
+                        android:text="@string/app_name"
+                        android:textSize="22sp"
+                        android:letterSpacing="-0.025"
+                        android:layout_marginBottom="10dp" />
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/modeToggleGroup"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/modeUSB"
+                            style="@style/ConnectionModeButton"
+                            android:text="@string/usb" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/modeWireless"
+                            style="@style/ConnectionModeButton"
+                            android:text="@string/wireless" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+                </LinearLayout>
+                <dev.telemachus.display.DisplayLayers
+                    android:id="@+id/displayLayers"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="148dp"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/connectionTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/waiting_for_mac"
-                android:textColor="#FFFFFF"
-                android:textSize="28sp"
-                android:textStyle="bold"
-                android:letterSpacing="-0.01"
-                android:gravity="center"
+                android:layout_marginHorizontal="24dp"
+                android:layout_marginTop="22dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/connect_over_usb"
+                style="@style/PanelTitle"
+                android:textSize="27sp"
+                android:letterSpacing="-0.025"
                 android:layout_marginBottom="8dp" />
 
             <TextView
                 android:id="@+id/connectionSubtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="24dp"
                 android:text="@string/usb_waiting_description"
-                android:textColor="#A8B0B6"
+                android:textColor="@color/muted"
                 android:textSize="14sp"
                 android:lineSpacingExtra="3dp"
-                android:gravity="center"
                 android:layout_marginBottom="20dp" />
-
-            <ProgressBar
-                android:id="@+id/connectionProgress"
-                style="?android:attr/progressBarStyleSmall"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:layout_marginBottom="20dp"
-                android:indeterminateTint="#65D992" />
-
-            <!-- Mode toggle: USB / Wireless -->
-            <com.google.android.material.button.MaterialButtonToggleGroup
-                android:id="@+id/modeToggleGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:selectionRequired="true"
-                app:singleSelection="true">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/modeUSB"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:layout_height="wrap_content"
-                    android:text="@string/usb"
-                    android:textColor="@color/mode_toggle_text"
-                    app:backgroundTint="@color/mode_toggle_bg"
-                    app:strokeColor="#444444"
-                    app:strokeWidth="1dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/modeWireless"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:layout_height="wrap_content"
-                    android:text="@string/wireless"
-                    android:textColor="@color/mode_toggle_text"
-                    app:backgroundTint="@color/mode_toggle_bg"
-                    app:strokeColor="#444444"
-                    app:strokeWidth="1dp" />
-            </com.google.android.material.button.MaterialButtonToggleGroup>
 
             <!-- ============= USB MODE CONTENT ============= -->
             <LinearLayout
                 android:id="@+id/usbModeContent"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="24dp"
                 android:orientation="vertical">
 
-            <!-- Connection Checklist -->
             <LinearLayout
                 android:id="@+id/checklistContainer"
                 android:layout_width="match_parent"
@@ -292,152 +221,28 @@
                 android:orientation="vertical"
                 android:padding="16dp"
                 android:background="@drawable/instruction_bg"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="12dp"
                 android:visibility="gone">
-
                 <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    style="@style/PanelTitle"
                     android:text="@string/connection_checklist"
-                    android:textColor="#FFFFFF"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:layout_marginBottom="12dp" />
-
-                <!-- Developer Mode Check -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginBottom="8dp">
-                    <View
-                        android:id="@+id/checkDeveloperMode"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:background="@drawable/status_indicator_red"
-                        android:layout_marginEnd="10dp" />
-                    <TextView
-                        android:id="@+id/textDeveloperMode"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:layout_height="wrap_content"
-                        android:text="@string/developer_mode_enabled"
-                        android:textColor="#BBBBBB"
-                        android:textSize="13sp" />
+                    android:layout_marginBottom="8dp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <TextView style="@style/PanelHint" android:layout_width="0dp" android:layout_weight="1" android:text="@string/developer_mode_enabled" />
+                    <TextView android:id="@+id/checkDeveloperMode" style="@style/PanelHint" />
                 </LinearLayout>
-
-                <!-- USB Debugging Check -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginBottom="8dp">
-                    <View
-                        android:id="@+id/checkUsbDebugging"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:background="@drawable/status_indicator_red"
-                        android:layout_marginEnd="10dp" />
-                    <TextView
-                        android:id="@+id/textUsbDebugging"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:layout_height="wrap_content"
-                        android:text="@string/usb_debugging_enabled"
-                        android:textColor="#BBBBBB"
-                        android:textSize="13sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <TextView style="@style/PanelHint" android:layout_width="0dp" android:layout_weight="1" android:text="@string/usb_debugging_enabled" />
+                    <TextView android:id="@+id/checkUsbDebugging" style="@style/PanelHint" />
                 </LinearLayout>
-
-                <!-- USB Connected Check -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginBottom="8dp">
-                    <View
-                        android:id="@+id/checkUsbConnected"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:background="@drawable/status_indicator_red"
-                        android:layout_marginEnd="10dp" />
-                    <TextView
-                        android:id="@+id/textUsbConnected"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:layout_height="wrap_content"
-                        android:text="@string/usb_cable_connected"
-                        android:textColor="#BBBBBB"
-                        android:textSize="13sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <TextView style="@style/PanelHint" android:layout_width="0dp" android:layout_weight="1" android:text="@string/usb_cable_connected" />
+                    <TextView android:id="@+id/checkUsbConnected" style="@style/PanelHint" />
                 </LinearLayout>
-
-                <!-- Mac Server Check -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-                    <View
-                        android:id="@+id/checkMacServer"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:background="@drawable/status_indicator_red"
-                        android:layout_marginEnd="10dp" />
-                    <TextView
-                        android:id="@+id/textMacServer"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:layout_height="wrap_content"
-                        android:text="@string/mac_server_running"
-                        android:textColor="#BBBBBB"
-                        android:textSize="13sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <TextView style="@style/PanelHint" android:layout_width="0dp" android:layout_weight="1" android:text="@string/mac_server_running" />
+                    <TextView android:id="@+id/checkMacServer" style="@style/PanelHint" />
                 </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- Connect Button -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/connectButton"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:text="@string/try_again"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="#07100B"
-                app:cornerRadius="18dp"
-                app:backgroundTint="#65D992"
-                android:layout_marginBottom="14dp" />
-
-            <!-- Status Section -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:background="@drawable/connection_status_bg"
-                android:paddingStart="14dp"
-                android:paddingTop="11dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="11dp"
-                android:layout_marginBottom="12dp">
-
-                <View
-                    android:id="@+id/statusIndicator"
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
-                    android:background="@drawable/status_indicator_waiting"
-                    android:layout_marginEnd="10dp" />
-
-                <TextView
-                    android:id="@+id/statusText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/looking_for_mac"
-                    android:textColor="#C4CBD0"
-                    android:textSize="13sp" />
             </LinearLayout>
 
             <!-- Advanced Settings (collapsed by default) -->
@@ -445,6 +250,8 @@
                 android:id="@+id/advancedSettings"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:theme="@style/ThemeOverlay.MaterialComponents.Dark"
+                android:layout_marginBottom="12dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
@@ -452,8 +259,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                    app:boxStrokeColor="#FFFFFF"
-                    app:hintTextColor="#AAAAAA"
+                    app:boxStrokeColor="@color/accent"
+                    android:textColorHint="@color/muted"
+                    app:hintTextColor="@color/accent"
                     android:layout_marginBottom="12dp">
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/hostInput"
@@ -461,8 +269,8 @@
                         android:layout_height="wrap_content"
                         android:hint="@string/host"
                         android:text="@string/loopback_host"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#888888"
+                        android:textColor="@color/ink"
+                        android:textColorHint="@color/muted"
                         android:inputType="text" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -470,20 +278,26 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                    app:boxStrokeColor="#FFFFFF"
-                    app:hintTextColor="#AAAAAA">
+                    app:boxStrokeColor="@color/accent"
+                    android:textColorHint="@color/muted"
+                    app:hintTextColor="@color/accent">
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/portInput"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="@string/port"
                         android:text="@string/default_port"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#888888"
+                        android:textColor="@color/ink"
+                        android:textColorHint="@color/muted"
                         android:inputType="number" />
                 </com.google.android.material.textfield.TextInputLayout>
 
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/connectButton"
+                style="@style/PanelPrimary"
+                android:text="@string/connect" />
 
             <!-- Show Advanced link -->
             <TextView
@@ -491,8 +305,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/connection_details"
-                android:textColor="#8FB9FF"
+                android:textColor="@color/ink"
                 android:textSize="13sp"
+                android:background="?attr/selectableItemBackground"
+                android:minHeight="48dp"
+                android:focusable="true"
                 android:gravity="center"
                 android:padding="8dp" />
 
@@ -504,6 +321,7 @@
                 android:id="@+id/wirelessModeContent"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="24dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
@@ -519,18 +337,12 @@
                     android:layout_marginBottom="20dp"
                     android:visibility="gone">
 
-                    <ProgressBar
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:indeterminateTint="#4CAF50"
-                        android:layout_marginBottom="16dp" />
-
                     <TextView
                         android:id="@+id/connectingLabel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/connecting"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/ink"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:gravity="center"
@@ -541,7 +353,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text=""
-                        android:textColor="#999999"
+                        android:textColor="@color/muted"
                         android:textSize="12sp"
                         android:gravity="center" />
                 </LinearLayout>
@@ -552,47 +364,27 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp"
-                    android:background="@drawable/instruction_bg"
-                    android:layout_marginBottom="20dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/pair_with_mac"
-                        android:textColor="#FFFFFF"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:gravity="center"
-                        android:layout_marginBottom="8dp" />
-
+                    android:layout_marginBottom="8dp">
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/pair_with_mac_instructions"
-                        android:textColor="#BBBBBB"
-                        android:textSize="13sp"
-                        android:gravity="center"
+                        android:textColor="@color/muted"
+                        android:textSize="14sp"
                         android:layout_marginBottom="16dp" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="16dp"
-                        android:gravity="center"
                         android:text="@string/wireless_trusted_network_note"
-                        android:textColor="#FBBF24"
-                        android:textSize="12sp" />
+                        android:textColor="@color/warning"
+                        android:textSize="13sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessScanButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:text="@string/scan_qr_code"
-                        android:textSize="16sp"
-                        app:cornerRadius="16dp"
-                        app:backgroundTint="#4ade80"
-                        android:textColor="#000000" />
+                        style="@style/PanelPrimary"
+                        android:text="@string/scan_qr_code" />
                 </LinearLayout>
 
                 <!-- State 3: Connected -->
@@ -610,7 +402,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/connected_status"
-                        android:textColor="#4ade80"
+                        android:textColor="@color/ink"
                         android:textSize="14sp"
                         android:textStyle="bold"
                         android:gravity="center"
@@ -621,7 +413,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/mac_default_name"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/ink"
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:gravity="center" />
@@ -631,14 +423,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/empty_value"
-                        android:textColor="#888888"
+                        android:textColor="@color/muted"
                         android:textSize="12sp"
                         android:gravity="center"
                         android:layout_marginBottom="16dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessDisconnectButton"
-                        style="?attr/materialButtonOutlinedStyle"
+                        style="@style/PanelAction"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/disconnect"
@@ -646,11 +438,11 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessForgetButton"
-                        style="?attr/materialButtonOutlinedStyle"
+                        style="@style/PanelAction"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/forget_this_mac"
-                        android:textColor="#fca5a5"
+                        android:textColor="@color/danger"
                         app:strokeColor="#7f1d1d" />
                 </LinearLayout>
 
@@ -669,7 +461,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/disconnected_status"
-                        android:textColor="#888888"
+                        android:textColor="@color/muted"
                         android:textSize="14sp"
                         android:textStyle="bold"
                         android:gravity="center"
@@ -680,7 +472,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/mac_default_name"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/ink"
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:gravity="center" />
@@ -690,29 +482,24 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/empty_value"
-                        android:textColor="#888888"
+                        android:textColor="@color/muted"
                         android:textSize="12sp"
                         android:gravity="center"
                         android:layout_marginBottom="16dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessReconnectButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
+                        style="@style/PanelPrimary"
                         android:text="@string/reconnect"
-                        android:textSize="16sp"
-                        app:cornerRadius="16dp"
-                        app:backgroundTint="#4CAF50"
-                        android:textColor="#FFFFFF"
                         android:layout_marginBottom="8dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessIdleForgetButton"
-                        style="?attr/materialButtonOutlinedStyle"
+                        style="@style/PanelAction"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/forget_this_mac"
-                        android:textColor="#fca5a5"
+                        android:textColor="@color/danger"
                         app:strokeColor="#7f1d1d" />
                 </LinearLayout>
 
@@ -732,7 +519,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/could_not_connect"
-                        android:textColor="#fca5a5"
+                        android:textColor="@color/danger"
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:gravity="center"
@@ -743,19 +530,15 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/scan_fresh_qr"
-                        android:textColor="#BBBBBB"
+                        android:textColor="@color/muted"
                         android:textSize="13sp"
                         android:gravity="center"
                         android:layout_marginBottom="16dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessRescanButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:text="@string/scan_qr_code"
-                        app:cornerRadius="16dp"
-                        app:backgroundTint="#4ade80"
-                        android:textColor="#000000" />
+                        style="@style/PanelPrimary"
+                        android:text="@string/scan_qr_code" />
                 </LinearLayout>
 
                 <!-- State 5: Permission denied permanently -->
@@ -773,7 +556,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/camera_permission_required"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/ink"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:gravity="center"
@@ -783,18 +566,15 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/camera_permission_settings_instructions"
-                        android:textColor="#BBBBBB"
+                        android:textColor="@color/muted"
                         android:textSize="13sp"
                         android:gravity="center"
                         android:layout_marginBottom="16dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessOpenSettingsButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:text="@string/open_settings"
-                        app:cornerRadius="16dp"
-                        app:backgroundTint="#007AFF" />
+                        style="@style/PanelPrimary"
+                        android:text="@string/open_settings" />
                 </LinearLayout>
 
             </LinearLayout>
@@ -804,12 +584,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:autoLink="web"
+                android:layout_marginHorizontal="24dp"
+                android:layout_marginBottom="20dp"
+                android:id="@+id/forkCredit"
                 android:gravity="center"
                 android:linksClickable="true"
                 android:text="@string/fork_credit"
-                android:textColor="#7F8A90"
-                android:textColorLink="#8FB9FF"
+                android:textColor="@color/muted"
+                android:textColorLink="@color/ink"
                 android:textSize="11sp" />
 
             <!-- Hidden disconnect button reference (needed by code) -->

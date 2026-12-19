@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ScrollView
+import android.widget.TextView
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
 import org.junit.After
@@ -99,6 +100,15 @@ class SettingsDialogTest {
 
         tap(dialog.findViewById(R.id.cornerTopLeft))
         assertEquals(3, PreferencesManager(activity).settingsButtonCorner)
+        val position = dialog.findViewById<TextView>(R.id.positionName)
+        assertEquals(activity.getString(R.string.position_top_left), position.text)
+        assertTrue(dialog.findViewById<View>(R.id.cornerTopLeft).isSelected)
+        assertFalse(dialog.findViewById<View>(R.id.cornerBottomRight).isSelected)
+
+        tap(dialog.findViewById(R.id.resetSettingsButton))
+        assertEquals(0, PreferencesManager(activity).settingsButtonCorner)
+        assertEquals(activity.getString(R.string.position_bottom_right), position.text)
+        assertTrue(dialog.findViewById<View>(R.id.cornerBottomRight).isSelected)
 
         val slider = dialog.findViewById<Slider>(R.id.opacitySlider)
         val sliderBounds = bounds(slider)
@@ -123,6 +133,10 @@ class SettingsDialogTest {
 
         tap(toggle)
         assertTrue(PreferencesManager(activity).allowScreenCapture)
+        assertEquals(
+            activity.getString(R.string.screen_capture_allowed),
+            dialog.findViewById<TextView>(R.id.captureDescription).text,
+        )
         assertEquals(keepScreenOn, streamingFlags())
         assertTrue(dialog.isShowing)
 
@@ -137,6 +151,10 @@ class SettingsDialogTest {
 
         tap(restoredToggle)
         assertFalse(PreferencesManager(activity).allowScreenCapture)
+        assertEquals(
+            activity.getString(R.string.screen_capture_description),
+            dialog.findViewById<TextView>(R.id.captureDescription).text,
+        )
         assertEquals(keepScreenOn or secure, streamingFlags())
         activity.setStreamingWindowState(false)
         assertEquals(0, streamingFlags())

@@ -68,7 +68,7 @@ the bridge and relaunch the Android receiver automatically.
 ## Android screen recording
 
 The Android app blocks screenshots and recording while connected by default.
-In **Display settings**, enable **Allow Screenshots and Screen Recording** to
+In **Display settings**, enable **Allow screenshots and recording** to
 let other apps capture the mirrored display. This applies immediately and
 stays on across connections, including to other Macs, until you turn it off.
 Device or work-profile policies may still block recording.
