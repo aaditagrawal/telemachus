@@ -923,10 +923,6 @@ class MainActivity : AppCompatActivity() {
                     MediaFormat.MIMETYPE_VIDEO_HEVC
                 }
             videoDecoder = VideoDecoder(holder.surface, displayObj, displayWidth, displayHeight, mime)
-            // Wire up buffer release callback
-            videoDecoder?.onFrameDecoded = { buffer ->
-                streamClient?.releaseBuffer(buffer)
-            }
             videoDecoder?.onKeyframeRequired = { force, reason ->
                 streamClient?.requestKeyframe(force = force, reason = reason)
             }
@@ -959,12 +955,7 @@ class MainActivity : AppCompatActivity() {
                 dec.decode(frameData, frameSize, timestamp, isKeyframe)
             } else {
                 mainDiag("FRAME DROPPED: videoDecoder is null!")
-                client.releaseBuffer(frameData)
             }
-        }
-
-        videoDecoder?.onFrameDecoded = { buffer ->
-            client.releaseBuffer(buffer)
         }
 
         client.onLatencyMeasured = { rttMs ->

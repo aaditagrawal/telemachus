@@ -34,8 +34,8 @@ class StreamClient(
 
     @Volatile private var isConnected = false
 
-    // Callback includes actual frame size (may differ from buffer.size due to pooling),
-    // receive timestamp, and whether the frame can restart HEVC decoding.
+    // Only the first frameSize bytes are valid. The receiver reuses the buffer
+    // as soon as this callback returns; MediaCodec copies its input synchronously.
     var onFrameReceived: ((ByteArray, Int, Long, Boolean) -> Unit)? = null
     var onConnectionStatus: ((Boolean) -> Unit)? = null
     var onDisplaySize: ((Int, Int, Int) -> Unit)? = null // width, height, rotation
@@ -67,43 +67,7 @@ class StreamClient(
     private var lastKeyframeRequestNs = 0L
     private var lastKeyframeReceivedNs = 0L
 
-    // Buffer pooling to reduce GC pressure from per-frame allocations
-    // At 60fps with ~100KB frames, this prevents ~6MB/s of allocations
-    private val bufferPool = ArrayDeque<ByteArray>(8)
-    private val poolLock = Any()
-
-    /**
-     * Acquire a buffer from pool or allocate new one if needed
-     * @param minSize Minimum size required for the buffer
-     */
-    private fun acquireBuffer(minSize: Int): ByteArray {
-        synchronized(poolLock) {
-            val iterator = bufferPool.iterator()
-            while (iterator.hasNext()) {
-                val buffer = iterator.next()
-                if (buffer.size >= minSize) {
-                    iterator.remove()
-                    return buffer
-                }
-            }
-        }
-        // No suitable buffer found, allocate new one
-        return ByteArray(minSize)
-    }
-
-    /**
-     * Release a buffer back to the pool for reuse
-     * Called after decode completes via onFrameDecoded callback
-     */
-    fun releaseBuffer(buffer: ByteArray) {
-        synchronized(poolLock) {
-            // Keep pool size limited to prevent memory bloat
-            if (bufferPool.size < 8) {
-                bufferPool.addLast(buffer)
-            }
-            // If pool is full, let buffer be GC'd
-        }
-    }
+    private var frameBuffer = ByteArray(0)
 
     // High-priority thread for touch events to minimize latency
     // Use THREAD_PRIORITY_DISPLAY instead of URGENT_DISPLAY to avoid starving system processes
@@ -477,6 +441,7 @@ class StreamClient(
                     Log.e(TAG, "❌ Read error", e)
                 }
             } finally {
+                frameBuffer = ByteArray(0)
                 disconnect()
             }
         }
@@ -612,7 +577,10 @@ class StreamClient(
             isKeyframe = (flags and FRAME_FLAG_KEYFRAME) != 0
         }
 
-        val frameData = acquireBuffer(frameSize)
+        if (frameBuffer.size < frameSize) {
+            frameBuffer = ByteArray(maxOf(frameSize, (frameBuffer.size * 2).coerceAtMost(MAX_FRAME_SIZE)))
+        }
+        val frameData = frameBuffer
         input.readFully(frameData, 0, frameSize)
 
         if (!hasMetadata && !isKeyframe) {
@@ -633,12 +601,7 @@ class StreamClient(
             diagLog("Frames received: $diagFrameCount")
         }
 
-        val callback = onFrameReceived
-        if (callback != null) {
-            callback.invoke(frameData, frameSize, receiveTimestamp, isKeyframe)
-        } else {
-            releaseBuffer(frameData)
-        }
+        onFrameReceived?.invoke(frameData, frameSize, receiveTimestamp, isKeyframe)
         updateStats(frameSize)
     }
 

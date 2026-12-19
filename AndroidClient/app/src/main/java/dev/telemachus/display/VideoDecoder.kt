@@ -56,7 +56,6 @@ class VideoDecoder(
 
     private var lastKeyframeRequestNs = 0L
 
-    var onFrameDecoded: ((ByteArray) -> Unit)? = null
     var onKeyframeRequired: ((force: Boolean, reason: String) -> Unit)? = null
 
     // Available input buffer indices — fed by onInputBufferAvailable callback
@@ -308,13 +307,12 @@ class VideoDecoder(
 
     fun decode(
         frameData: ByteArray,
-        frameSize: Int = frameData.size,
+        frameSize: Int,
         frameTimestamp: Long = System.nanoTime(),
         isKeyframe: Boolean = false,
     ) {
         if (!isRunning) {
             diagLog("decode called but isRunning=false")
-            onFrameDecoded?.invoke(frameData)
             return
         }
 
@@ -339,17 +337,11 @@ class VideoDecoder(
         val codec =
             decoder ?: run {
                 diagLog("decoder is null in decode()")
-                onFrameDecoded?.invoke(frameData)
                 return
             }
 
         if (needsKeyframe && !isKeyframe) {
-            dropFrame(
-                frameData,
-                isKeyframe,
-                "waiting for keyframe",
-                waitForKeyframe = true,
-            )
+            dropFrame("waiting for keyframe")
             return
         }
 
@@ -363,16 +355,22 @@ class VideoDecoder(
             // layer's throttle and rebuilds the reference within ~100-200 ms,
             // which feels better than a 1-2 s freeze waiting on the next
             // throttled request to land.
-            droppedFrames++
-            if (droppedFrames <= 3L || droppedFrames % 60L == 0L) {
-                diagLog("Dropping frame (no input buffer, dropped=$droppedFrames)")
-            }
-            requestKeyframe("no input buffer", force = true)
-            onFrameDecoded?.invoke(frameData)
+            dropFrame("no input buffer", force = true)
             return
         }
 
         queueFrame(codec, index, frameData, frameSize, frameTimestamp, isKeyframe)
+    }
+
+    private fun dropFrame(
+        reason: String,
+        force: Boolean = false,
+    ) {
+        droppedFrames++
+        if (droppedFrames <= 3L || droppedFrames % 60L == 0L) {
+            diagLog("Dropping frame ($reason, dropped=$droppedFrames)")
+        }
+        requestKeyframe(reason, force)
     }
 
     private fun queueFrame(
@@ -397,29 +395,7 @@ class VideoDecoder(
             needsKeyframe = true
             requestKeyframe("queue input failed")
             Log.e(TAG, "decode direct feed error", e)
-        } finally {
-            onFrameDecoded?.invoke(frameData)
         }
-    }
-
-    private fun dropFrame(
-        frameData: ByteArray,
-        isKeyframe: Boolean,
-        reason: String,
-        waitForKeyframe: Boolean,
-        requestRefresh: Boolean = waitForKeyframe,
-    ) {
-        droppedFrames++
-        if (droppedFrames <= 3L || droppedFrames % 60L == 0L) {
-            diagLog("Dropping frame ($reason, keyframe=$isKeyframe, dropped=$droppedFrames)")
-        }
-        if (waitForKeyframe) {
-            needsKeyframe = true
-        }
-        if (requestRefresh) {
-            requestKeyframe(reason)
-        }
-        onFrameDecoded?.invoke(frameData)
     }
 
     private fun requestKeyframe(
