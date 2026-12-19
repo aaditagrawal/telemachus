@@ -944,6 +944,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 mode: serverMode
             )
             streamingServer = server
+            settings.tabletBrightness = nil
+            settings.tabletBrightnessSession = 0
+            settings.onSetTabletBrightness = { [weak server] level, session in
+                server?.setTabletBrightness(level, generation: session)
+            }
+            server.onTabletBrightnessChanged = { [weak self] session, level in
+                DispatchQueue.main.async {
+                    guard let self, self.serverStartGeneration == generation,
+                          session >= self.settings.tabletBrightnessSession else { return }
+                    self.settings.tabletBrightnessSession = session
+                    self.settings.tabletBrightness = level
+                }
+            }
             streamingServer?.touchEnabled = settings.touchEnabled
             if configuration.connectionMode == .wireless {
                 streamingServer?.onWirelessClientPaired = { [weak self] deviceName in
@@ -1146,6 +1159,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         settings.isRunning = false
         settings.displayCreated = false
         settings.clientConnected = false
+        settings.tabletBrightness = nil
+        settings.onSetTabletBrightness = nil
         settings.connectedDeviceModel = nil
         settings.connectedDeviceMaxRefreshRate = nil
         if let name = currentWirelessDevice {

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Process
+import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,11 @@ class StreamClient(
     /** Invoked when the server confirms the stream codec (true = HEVC). */
     var onCodecSelected: ((Boolean) -> Unit)? = null
     var onServerShutdown: (() -> Unit)? = null
+    var onTabletBrightnessReady: (() -> Unit)? = null
+    var onTabletBrightness: ((Int) -> Unit)? = null
+
+    @Volatile private var brightnessAccepted = false
+    private var brightnessOffered = false
 
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
     @Volatile var streamCodecIsHevc = true
@@ -135,6 +141,7 @@ class StreamClient(
                 advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
                 advertiseFrameMetadataSupport()
                 offerDeviceInfoCapability()
+                offerBrightnessCapability()
                 isConnected = true
                 lastKeyframeReceivedNs = 0L
                 synchronized(keyframeRequestLock) {
@@ -265,6 +272,7 @@ class StreamClient(
                 advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
                 advertiseFrameMetadataSupport()
                 offerDeviceInfoCapability()
+                offerBrightnessCapability()
                 isConnected = true
                 diagLog("Wireless connected to $host:$port")
                 onConnectionStatus?.invoke(true)
@@ -301,6 +309,28 @@ class StreamClient(
             out.writeByte(MESSAGE_DEVICE_INFO_CAPABILITY)
             out.flush()
             diagLog("Offered device-info capability")
+        }
+    }
+
+    private fun offerBrightnessCapability() {
+        brightnessAccepted = false
+        brightnessOffered = onTabletBrightnessReady != null && context?.let { Settings.System.canWrite(it) } == true
+        if (brightnessOffered) {
+            outputStream?.writeByte(TabletBrightness.CAPABILITY)
+        }
+    }
+
+    fun reportTabletBrightness(level: Int) {
+        val activeSocket = socket ?: return
+        if (!brightnessAccepted || !TabletBrightness.isValid(level)) return
+        touchScope.launch {
+            try {
+                if (socket === activeSocket && isConnected) {
+                    outputStream?.write(byteArrayOf(TabletBrightness.LEVEL.toByte(), level.toByte()))
+                }
+            } catch (_: IOException) {
+                // The connection is closing; never resend on another socket.
+            }
         }
     }
 
@@ -408,7 +438,21 @@ class StreamClient(
                         MESSAGE_DEVICE_INFO_CAPABILITY -> {
                             // Host accepted our offer — safe to send the payload.
                             diagLog("Host accepted device-info capability")
-                            sendDeviceInfo()
+                            touchScope.launch { sendDeviceInfo() }
+                        }
+
+                        TabletBrightness.CAPABILITY -> {
+                            if (brightnessOffered && !brightnessAccepted) {
+                                brightnessAccepted = true
+                                onTabletBrightnessReady?.invoke()
+                            }
+                        }
+
+                        TabletBrightness.LEVEL -> {
+                            // Fail closed on an unnegotiated host brightness command.
+                            if (!brightnessAccepted) break
+                            val level = input.readUnsignedByte()
+                            if (TabletBrightness.isValid(level)) onTabletBrightness?.invoke(level)
                         }
 
                         MESSAGE_SERVER_SHUTDOWN -> {

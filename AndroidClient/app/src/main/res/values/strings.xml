@@ -71,4 +71,6 @@
     <string name="wireless_pair_once">Pair once with the QR code shown by Telemachus on your Mac.</string>
     <string name="connected_streaming">Connected — streaming active</string>
     <string name="fork_credit">A fork of SideScreen by Tran Vuong Quoc Dat and contributors\nhttps://github.com/tranvuongquocdat/SideScreen</string>
+    <string name="brightness_permission_button">System brightness access</string>
+    <string name="brightness_settings_unavailable">Open Android Settings to manage system brightness access.</string>
 </resources>
