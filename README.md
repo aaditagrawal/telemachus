@@ -77,7 +77,7 @@ Device or work-profile policies may still block recording.
 
 On Android, open Telemachus settings, choose **System brightness access**, and
 grant permission to modify system settings. Reconnect the tablet, then use
-**Tablet Brightness** in the macOS settings. This changes the Android tablet's
+**Tablet brightness** in the macOS settings. This changes the Android tablet's
 system-wide brightness, not the Mac display. A successful change is saved on
 that tablet and restored when it reconnects to a compatible host, including
 after app restarts. With no saved value, the app reads the current level
@@ -157,8 +157,10 @@ adb install Telemachus-<version>-android.apk
 3. Connect a data-capable cable and accept the Mac's RSA authorization prompt.
 4. Confirm that `adb devices` lists the tablet as `device`.
 5. Launch Telemachus on both devices.
-6. On the Mac, choose **New extended display** or **Current Mac display**.
-7. Connect from the Android app in USB mode.
+6. On the Mac, select **USB**. To change the display source, stop the server
+   and choose **Extend desktop** or **Mirror main display** under **Display**.
+7. If the server is stopped, click **Start**. On Android, choose **USB** and
+   tap **Connect** if the tablet hasn’t already connected.
 
 If automatic setup is not active, run:
 
@@ -166,8 +168,8 @@ If automatic setup is not active, run:
 ./scripts/setup-usb.sh
 ```
 
-Enable **Launch at Login** for unattended use. **Auto-start streaming** defaults
-on, and USB is the default startup mode.
+Under **Startup**, enable **Launch at Login** for unattended use. **Auto-start
+streaming on launch** is on by default, and USB is the default startup mode.
 
 ## Build from source
 
