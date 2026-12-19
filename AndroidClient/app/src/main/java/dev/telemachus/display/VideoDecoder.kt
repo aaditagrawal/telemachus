@@ -27,7 +27,6 @@ class VideoDecoder(
     private var decoderThread: HandlerThread? = null
     private var decoderHandler: Handler? = null
 
-    private var frameCount = 0L
     private var droppedFrames = 0L
     private var staleOutputDrops = 0L
     private var lastStatsTime = System.currentTimeMillis()
@@ -41,8 +40,6 @@ class VideoDecoder(
     private var latencySumNs: Long = 0
     private var latencySamples: Int = 0
     private var latencyMaxNs: Long = 0
-
-    private val frameTimes = ArrayDeque<Long>(120)
 
     private val displayRefreshRate = display?.refreshRate ?: 60f
     private val renderIntervalNs =
@@ -59,8 +56,6 @@ class VideoDecoder(
 
     private var lastKeyframeRequestNs = 0L
 
-    var onFrameRendered: ((Long) -> Unit)? = null
-    var onFrameStats: ((fps: Double, variance: Double) -> Unit)? = null
     var onFrameDecoded: ((ByteArray) -> Unit)? = null
     var onKeyframeRequired: ((force: Boolean, reason: String) -> Unit)? = null
 
@@ -513,7 +508,6 @@ class VideoDecoder(
             val renderTimeNs = nextRenderTimeNs
             nextRenderTimeNs += renderIntervalNs
             codec.releaseOutputBuffer(index, renderTimeNs)
-            trackFrameTiming(renderTimeNs)
             updateStats()
         } catch (e: Exception) {
             Log.e(TAG, "releaseOutputBuffer failed", e)
@@ -524,28 +518,10 @@ class VideoDecoder(
         }
     }
 
-    private fun trackFrameTiming(timestamp: Long) {
-        frameTimes.addLast(timestamp)
-        if (frameTimes.size > 120) frameTimes.removeFirst()
-
-        if (frameTimes.size >= 60 && frameCount % 60L == 0L) {
-            val deltas = frameTimes.zipWithNext { a, b -> (b - a) / 1_000_000.0 }
-            if (deltas.isNotEmpty()) {
-                val avgDelta = deltas.average()
-                val variance = deltas.map { (it - avgDelta) * (it - avgDelta) }.average()
-                val stdDev = kotlin.math.sqrt(variance)
-                onFrameStats?.invoke(1000.0 / avgDelta, stdDev)
-            }
-        }
-        onFrameRendered?.invoke(timestamp)
-    }
-
     private fun updateStats() {
-        frameCount++
         val now = System.currentTimeMillis()
         val elapsed = now - lastStatsTime
         if (elapsed >= 1000) {
-            frameCount = 0
             droppedFrames = 0
             staleOutputDrops = 0
             lastStatsTime = now
