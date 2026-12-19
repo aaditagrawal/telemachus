@@ -67,7 +67,7 @@ jobs:
 
   build-mac:
     needs: validate
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       TELEMACHUS_VERSION: ${{ needs.validate.outputs.app_version }}
       TELEMACHUS_ARTIFACT_VERSION: ${{ needs.validate.outputs.version }}
