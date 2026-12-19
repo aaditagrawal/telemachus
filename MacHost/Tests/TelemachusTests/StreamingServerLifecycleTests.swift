@@ -119,6 +119,7 @@ final class StreamingServerLifecycleTests: XCTestCase {
         server.onClientConnected = { connected.fulfill() }
         server.onClientDisconnected = { disconnected.fulfill() }
         try server.start()
+        XCTAssertFalse(server.connectionReady)
 
         let client = try readyClient(port: port)
         defer { client.cancel() }
@@ -127,9 +128,11 @@ final class StreamingServerLifecycleTests: XCTestCase {
             completion: .contentProcessed { _ in }
         )
         wait(for: [connected], timeout: 2)
+        XCTAssertTrue(server.connectionReady)
 
         server.rotateAuthToken(Data(repeating: 0x34, count: 32))
         wait(for: [disconnected], timeout: 2)
+        XCTAssertFalse(server.connectionReady)
     }
 
     func testReplacingConnectionIgnoresStaleCancellationCallback() throws {

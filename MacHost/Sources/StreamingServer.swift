@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 
 private enum WireMessage {
     static let legacyVideoFrame: UInt8 = 0
@@ -117,7 +118,12 @@ class StreamingServer {
     private var rotation = 0
     private var isReceiving = false
     private var isStopped = false
-    private var connectionReady = false
+    // The capture pacer checks readiness before submitting work to VideoToolbox.
+    private let readiness = OSAllocatedUnfairLock(initialState: false)
+    private(set) var connectionReady: Bool {
+        get { readiness.withLock { $0 } }
+        set { readiness.withLock { $0 = newValue } }
+    }
     private var activeConnectionGeneration: UInt64 = 0
     private var activeConnectionIsWireless = false
     private var waitingForSyncFrame = false

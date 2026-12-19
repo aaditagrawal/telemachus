@@ -187,6 +187,8 @@ port forwarding. See [docs/threat-model.md](docs/threat-model.md).
 Telemachus optimizes for recency rather than queueing every frame:
 
 - ScreenCaptureKit queue depth is two.
+- The Mac skips encoding until a receiver is ready. On a static desktop,
+  FPS settles near 1 for keepalives. Changes resume at the next refresh tick.
 - Only one encode operation may wait.
 - TCP has Nagle's algorithm disabled.
 - Only one video frame may be in flight.
