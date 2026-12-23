@@ -229,7 +229,10 @@ class StreamClient(
         Log.i(TAG, "connectWireless: handshake response status=$status")
         when (status) {
             AuthHandshake.ResponseStatus.OK -> {
-                s.soTimeout = 0
+                // The activity sends pings every second and the host replies
+                // even when no video frames are produced. A dead route must
+                // not leave the receive loop blocked forever.
+                s.soTimeout = WIRELESS_READ_TIMEOUT_MS
                 socket = s
                 inputStream = DataInputStream(java.io.BufferedInputStream(s.getInputStream(), 65536))
                 outputStream = java.io.DataOutputStream(s.getOutputStream())
@@ -436,6 +439,9 @@ class StreamClient(
                         }
                     }
                 }
+            } catch (e: SocketTimeoutException) {
+                // Do not resume parsing: a timeout may interrupt a frame.
+                if (isConnected) Log.w(TAG, "Wireless stream stopped responding")
             } catch (e: IOException) {
                 if (isConnected) {
                     Log.e(TAG, "❌ Read error", e)
@@ -679,6 +685,7 @@ class StreamClient(
         private const val KEYFRAME_STALE_INTERVAL_NS = 1_500_000_000L
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val HANDSHAKE_TIMEOUT_MS = 5_000
+        private const val WIRELESS_READ_TIMEOUT_MS = 15_000
         private const val MESSAGE_VIDEO_FRAME = 0
         private const val MESSAGE_VIDEO_FRAME_WITH_METADATA = 6
         private const val MESSAGE_KEYFRAME_REQUEST = 7
