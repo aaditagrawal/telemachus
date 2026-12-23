@@ -264,7 +264,7 @@ def test_render_thread_owns_decoder_lifecycle_and_allows_unfocused_up(monkeypatc
     monkeypatch.setattr(netclient, "StreamClient", Client)
     monkeypatch.setattr(cli.socket, "socket", lambda *args: Probe())
     cfg = cli.ResolvedConfig("test", 54321, bytes(32), "test", "auto", None, False, True)
-    assert cli.run_client(argparse.Namespace(hud=False, selftest=False), cfg) == 0
+    assert cli.run_client(argparse.Namespace(hud=False, selftest=False, ssh=None), cfg) == 0
     assert not errors
     assert len(decoders) == 2
     assert decoders[0].starts == 2

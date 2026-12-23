@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import socket
+import subprocess
 import threading
 import time
 from typing import Callable, Optional, Tuple
@@ -86,8 +88,12 @@ class StreamClient:
         on_stats: Optional[OnStats] = None,
         on_shutdown: Optional[OnShutdown] = None,
         on_state: Optional[OnState] = None,
+        *,
+        ssh_host: Optional[str] = None,
     ) -> None:
         self._cfg = cfg
+        self._ssh_host = ssh_host
+        self._ssh: Optional[subprocess.Popen] = None
         self._on_display = on_display
         self._on_frame = on_frame
         self._on_codec = on_codec
@@ -126,6 +132,37 @@ class StreamClient:
 
     # -- connection -----------------------------------------------------
 
+    def _open_ssh_socket(self) -> socket.socket:
+        # Only the explicit CLI argument can select a trusted SSH alias.
+        # Never treat an address from the QR code as SSH configuration.
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", self._ssh_host):
+            raise ProtocolError("expected an OpenSSH host alias")
+        local, child = socket.socketpair()
+        try:
+            with child:
+                self._ssh = subprocess.Popen(
+                    ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
+                     "-oConnectTimeout=5", "-oServerAliveInterval=5",
+                     "-oServerAliveCountMax=3", "-oControlMaster=no",
+                     "-oControlPath=none", "-oForkAfterAuthentication=no",
+                     "-W", f"127.0.0.1:{self._cfg.port}", self._ssh_host],
+                    stdin=child, stdout=child,
+                )
+        except BaseException:
+            local.close()
+            raise
+        return local
+
+    @staticmethod
+    def _stop_ssh(child: Optional[subprocess.Popen]) -> None:
+        if child is not None:
+            child.terminate()
+            try:
+                child.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+
     def connect(self) -> None:
         """Open TCP, set TCP_NODELAY, and run the wireless handshake.
 
@@ -139,23 +176,28 @@ class StreamClient:
                 raise ProtocolError("client is closed")
             if self._sock is not None:
                 raise ProtocolError("already connected or connecting")
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                sock = (self._open_ssh_socket() if self._ssh_host is not None
+                        else socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            except OSError as exc:
+                raise ProtocolError(f"transport setup failed: {exc}") from exc
             # Publish the connecting socket so close() can interrupt both
             # TCP connect and the handshake, before _connected becomes true.
             self._sock = sock
             self._graceful_shutdown = False
         try:
-            try:
-                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            except OSError:
-                log.debug("TCP_NODELAY unavailable", exc_info=True)
             sock.settimeout(CONNECT_TIMEOUT_S)
-            try:
-                sock.connect((self._cfg.host, self._cfg.port))
-            except OSError as exc:
-                raise ProtocolError(
-                    f"cannot reach {self._cfg.host}:{self._cfg.port}: {exc}"
-                ) from exc
+            if self._ssh_host is None:
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except OSError:
+                    log.debug("TCP_NODELAY unavailable", exc_info=True)
+                try:
+                    sock.connect((self._cfg.host, self._cfg.port))
+                except OSError as exc:
+                    raise ProtocolError(
+                        f"cannot reach {self._cfg.host}:{self._cfg.port}: {exc}"
+                    ) from exc
 
             if self._cfg.token:
                 if len(self._cfg.token) != 32:
@@ -185,10 +227,7 @@ class StreamClient:
                 self._stat_frames = 0
                 self._stat_start = time.monotonic()
         except Exception:
-            with self._state_lock:
-                if self._sock is sock:
-                    self._sock = None
-            sock.close()
+            self._teardown(expected_socket=sock)
             raise
         self._fire(self._on_state, True)
 
@@ -367,20 +406,25 @@ class StreamClient:
         except Exception:
             log.exception("client callback %r raised", callback)
 
-    def _teardown(self) -> None:
+    def _teardown(self, expected_socket: Optional[socket.socket] = None) -> None:
         with self._state_lock:
+            if expected_socket is not None and self._sock is not expected_socket:
+                return
+            child, self._ssh = self._ssh, None
             was_connected = self._connected
             self._connected = False
             sock, self._sock = self._sock, None
         if sock is not None:
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+            if expected_socket is None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
             try:
                 sock.close()
             except OSError:
                 pass
+        self._stop_ssh(child)
         if was_connected:
             self._fire(self._on_state, False)
 

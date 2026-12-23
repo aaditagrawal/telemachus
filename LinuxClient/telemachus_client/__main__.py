@@ -42,6 +42,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--qr", default=None,
                    help="telemachus://HOST:PORT?t=TOKEN&name=NAME pairing URI from the Mac")
+    p.add_argument("--ssh", metavar="ALIAS",
+                   help="Use verified OpenSSH forwarding to the Mac instead of direct TCP")
     p.add_argument("--host", default=None, help="Mac host address")
     p.add_argument("--port", type=int, default=None, help=f"Mac port (default {DEFAULT_PORT})")
     p.add_argument("--token-b64url", default=None,
@@ -578,7 +580,7 @@ def run_client(args: argparse.Namespace, cfg: ResolvedConfig) -> int:
     disp.on_touch = on_touch if cfg.input_enabled else None
 
     client: Any = StreamClient(
-        client_cfg,
+        client_cfg, ssh_host=args.ssh,
         on_display=on_display, on_frame=on_frame, on_codec=on_codec,
         on_rtt=on_rtt, on_stats=on_stats, on_shutdown=on_shutdown,
         on_state=on_state,
@@ -588,12 +590,13 @@ def run_client(args: argparse.Namespace, cfg: ResolvedConfig) -> int:
     # Fail fast on unreachable host with a clear message, using a lightweight
     # TCP connect-only probe (no handshake). The supervisor owns the real
     # handshake/token validation and reconnection logic.
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.settimeout(CONNECT_TIMEOUT_S)
-            sock.connect((cfg.host, cfg.port))
-    except OSError as exc:
-        raise SystemExit(f"ERROR: cannot reach {cfg.host}:{cfg.port}: {exc}") from exc
+    if args.ssh is None:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(CONNECT_TIMEOUT_S)
+                sock.connect((cfg.host, cfg.port))
+        except OSError as exc:
+            raise SystemExit(f"ERROR: cannot reach {cfg.host}:{cfg.port}: {exc}") from exc
 
     try:
         client.send_capabilities(supports_metadata=True, avc_only=False,
@@ -767,6 +770,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(name)s %(levelname)s: %(message)s",
     )
+    if args.ssh is not None and (
+        args.fake_payload or args.selftest or args.scout or args.discover_tailscale
+    ):
+        parser.error("--ssh cannot be combined with self-tests, Scout, or Tailscale discovery")
     if args.fake_payload:
         return run_fake_payload(args)
     if args.scout:
@@ -780,11 +787,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         # Pairing is also persistence: the URI fills host/port/token/name, so
         # write them out now and later runs start with no arguments.
         _persist_pairing(cfg)
-    discovery_rc: Optional[int] = apply_tailscale_discovery(args, cfg)
+    discovery_rc: Optional[int] = apply_tailscale_discovery(args, cfg) if args.ssh is None else None
     if discovery_rc is not None:
         return discovery_rc
     log.info("connecting to %s:%d as %r (decoder=%s display=%s %s input=%s)",
-             cfg.host, cfg.port, cfg.name, cfg.decoder,
+             "SSH " + args.ssh if args.ssh is not None else cfg.host,
+             cfg.port, cfg.name, cfg.decoder,
              cfg.display or "1920x1080@60 default",
              "fullscreen" if cfg.fullscreen else "windowed",
              "on" if cfg.input_enabled else "off")

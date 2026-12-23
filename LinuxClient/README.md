@@ -22,6 +22,28 @@ Mac-side steps:
 4. On this machine, pair with `--qr` (below). Anyone holding that URI holds
    the credential until the token is reset on the Mac.
 
+## Encrypted wireless on Linux (optional)
+
+Direct TCP authenticates with a token but **does not encrypt** the stream.
+If you already have OpenSSH access to the Mac, use a verified SSH alias:
+
+1. Configure an OpenSSH host alias such as `studio-mac` for your Mac, with
+   key-based login and TCP forwarding permitted. Verify the Mac's host key
+   independently before trusting it; check that
+   `ssh -oBatchMode=yes -oStrictHostKeyChecking=yes studio-mac true` succeeds.
+2. Keep the Mac in Wireless mode. Set the matching token and port in your
+   private client config (see below).
+3. Run `./telemachus-linux --ssh studio-mac` **on every launch**, including
+   in any service command. The option is not saved. Omitting it selects
+   unencrypted TCP.
+
+OpenSSH forwards to the Mac's loopback address at the configured stream
+port. The alias replaces the QR/config host, not the token or port.
+No local TCP port is opened. Reconnects use SSH again; an SSH failure
+never falls back to direct TCP. This protects only the selected Linux
+connection. The Mac's regular wireless listener is still available, so
+restrict access to trusted networks. Android is unchanged.
+
 ## Install
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first,
