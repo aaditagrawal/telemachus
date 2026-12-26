@@ -5,7 +5,6 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.cardview.widget.CardView
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -32,11 +31,12 @@ class MainScreenViews private constructor(
     val connectedMacName: TextView = index.requireView(R.id.connectedMacName)
     val connectingLabel: TextView = index.requireView(R.id.connectingLabel)
     val connectingSubtitle: TextView = index.requireView(R.id.connectingSubtitle)
-    val connectionProgress: ProgressBar = index.requireView(R.id.connectionProgress)
     val connectionSubtitle: TextView = index.requireView(R.id.connectionSubtitle)
     val connectionTitle: TextView = index.requireView(R.id.connectionTitle)
     val disconnectButton: MaterialButton = index.requireView(R.id.disconnectButton)
     val disconnectedBackdrop: View = index.requireView(R.id.disconnectedBackdrop)
+    val displayLayers: DisplayLayers = index.requireView(R.id.displayLayers)
+    val forkCredit: TextView = index.requireView(R.id.forkCredit)
     val fpsText: TextView = index.requireView(R.id.fpsText)
     val hostInput: TextInputEditText = index.requireView(R.id.hostInput)
     val idleMacIp: TextView = index.requireView(R.id.idleMacIp)
@@ -52,8 +52,6 @@ class MainScreenViews private constructor(
     val settingsPanel: CardView = index.requireView(R.id.settingsPanel)
     val showAdvanced: TextView = index.requireView(R.id.showAdvanced)
     val statusBar: CardView = index.requireView(R.id.statusBar)
-    val statusIndicator: View = index.requireView(R.id.statusIndicator)
-    val statusText: TextView = index.requireView(R.id.statusText)
     val surfaceView: SurfaceView = index.requireView(R.id.surfaceView)
     val usbModeContent: LinearLayout = index.requireView(R.id.usbModeContent)
     val wirelessConnected: LinearLayout = index.requireView(R.id.wirelessConnected)

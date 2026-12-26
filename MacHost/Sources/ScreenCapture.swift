@@ -48,14 +48,13 @@ class ScreenCapture {
 
     private struct FrameMonitorState {
         var lastFrameTime: DispatchTime?
-        var lastKeepaliveTime: DispatchTime?
         var hasReceivedFirstFrame = false
         var fallbackActive = false
         var captureStatsStartTime: DispatchTime?
         var sourceFrameCount = 0
     }
 
-    private final class PixelBufferBox: @unchecked Sendable {
+    final class PixelBufferBox: @unchecked Sendable {
         let value: CVPixelBuffer
 
         init(_ value: CVPixelBuffer) {
@@ -63,8 +62,32 @@ class ScreenCapture {
         }
     }
 
-    private struct PacingState {
-        var latestPixelBuffer: PixelBufferBox?
+    struct PacingState {
+        private(set) var latest: PixelBufferBox?
+        private var remainingTicks = 0
+        private var nextKeepalive = DispatchTime.distantFuture
+
+        mutating func update(_ buffer: PixelBufferBox) {
+            latest = buffer
+            requestReplay()
+        }
+
+        mutating func requestReplay() {
+            // Bridge missed capture ticks and give the Linux Annex-B decoder
+            // following frames so it can display the last change before idle.
+            remainingTicks = 3
+        }
+
+        mutating func frame(at now: DispatchTime) -> PixelBufferBox? {
+            guard let latest else { return nil }
+            if remainingTicks > 0 {
+                remainingTicks -= 1
+            } else if now < nextKeepalive {
+                return nil
+            }
+            nextKeepalive = now + .seconds(1)
+            return latest
+        }
     }
     private let pacingLock = OSAllocatedUnfairLock(initialState: PacingState())
 
@@ -94,7 +117,6 @@ class ScreenCapture {
 
     // Encoding pipeline state (captured by frame handler closure)
     private var encodeQueue: DispatchQueue?
-    private var lastPixelBuffer: CVPixelBuffer?
 
     /// Callback when capture method changes (e.g. SCStream → CGDisplayStream fallback)
     var onCaptureMethodChanged: ((String) -> Void)?
@@ -131,21 +153,8 @@ class ScreenCapture {
         guard shouldRequest else { return }
 
         requestKeyframe()
-
-        guard let encoder, let cached = lastPixelBuffer else { return }
-        let cachedBox = PixelBufferBox(cached)
-
-        let pts = CMTime(
-            value: CMTimeValue(DispatchTime.now().uptimeNanoseconds / 1000),
-            timescale: 1_000_000
-        )
-
-        encodeQueue?.async {
-            encoder.encode(
-                pixelBuffer: cachedBox.value,
-                presentationTimeStamp: pts
-            )
-        }
+        pacingLock.withLock { $0.requestReplay() }
+        encodeQueue?.async { [weak self] in self?.encodePacedFrame() }
     }
 
     var displayWidth: Int {
@@ -345,9 +354,11 @@ class ScreenCapture {
 
     // MARK: - Shared frame handler (used by both startStreaming and restartStream)
 
-    @discardableResult
-    private func recordSourceFrame(at now: DispatchTime, label: String) -> Bool {
+    private func recordSourceFrame(_ buffer: CVPixelBuffer, label: String) {
+        let boxedBuffer = PixelBufferBox(buffer)
+        pacingLock.withLock { $0.update(boxedBuffer) }
         let (isFirst, captureStats) = stateLock.withLock { state -> (Bool, (frames: Int, elapsed: Double)?) in
+            let now = DispatchTime.now()
             state.lastFrameTime = now
             state.sourceFrameCount += 1
 
@@ -382,8 +393,6 @@ class ScreenCapture {
                 self.restartAttempted = false
             }
         }
-
-        return isFirst
     }
 
     private func configureFrameHandler(label: String) {
@@ -391,33 +400,25 @@ class ScreenCapture {
         configureFramePacer(on: queue)
 
         streamOutput?.onFrameReceived = { [weak self] sampleBuffer in
-            guard let self = self else { return }
-
-            let now = DispatchTime.now()
-
-            self.recordSourceFrame(at: now, label: "SCStream")
-
-            if let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-                self.lastPixelBuffer = imageBuffer
-                let boxedBuffer = PixelBufferBox(imageBuffer)
-                self.pacingLock.withLock { $0.latestPixelBuffer = boxedBuffer }
-            } else if let cached = self.lastPixelBuffer {
-                let boxedBuffer = PixelBufferBox(cached)
-                self.pacingLock.withLock { $0.latestPixelBuffer = boxedBuffer }
-            }
+            // ScreenCaptureKit can deliver idle callbacks without a new image.
+            guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+            self?.recordSourceFrame(imageBuffer, label: "SCStream")
         }
     }
 
-    /// Present the newest source buffer on a fixed output clock. Both capture
-    /// APIs can occasionally omit a display tick; repeating only the latest
-    /// buffer prevents that omission from becoming a 33 ms tablet presentation
-    /// gap without ever building a stale-frame queue.
+    private func encodePacedFrame() {
+        guard currentServer?.connectionReady == true,
+              let pixelBuffer = pacingLock.withLock({ $0.frame(at: .now()) }) else { return }
+        let pts = CMClockGetTime(CMClockGetHostTimeClock())
+        encoder?.encode(pixelBuffer: pixelBuffer.value, presentationTimeStamp: pts)
+    }
+
+    /// Keep the clock running while idle so a change never waits for a keepalive.
     private func configureFramePacer(on queue: DispatchQueue) {
         encodeQueue = queue
-        lastPixelBuffer = nil
         framePacingTimer?.cancel()
         framePacingTimer = nil
-        pacingLock.withLock { $0.latestPixelBuffer = nil }
+        pacingLock.withLock { $0 = PacingState() }
         stateLock.withLock { state in
             state.captureStatsStartTime = nil
             state.sourceFrameCount = 0
@@ -430,14 +431,7 @@ class ScreenCapture {
             repeating: .nanoseconds(frameIntervalNs),
             leeway: .microseconds(100)
         )
-        pacingTimer.setEventHandler { [weak self] in
-            guard let self,
-                  let pixelBuffer = self.pacingLock.withLock({ $0.latestPixelBuffer })?.value else {
-                return
-            }
-            let pts = CMClockGetTime(CMClockGetHostTimeClock())
-            self.encoder?.encode(pixelBuffer: pixelBuffer, presentationTimeStamp: pts)
-        }
+        pacingTimer.setEventHandler { [weak self] in self?.encodePacedFrame() }
         pacingTimer.resume()
         framePacingTimer = pacingTimer
     }
@@ -478,7 +472,6 @@ class ScreenCapture {
         // Reset frame monitor state
         stateLock.withLock { state in
             state.lastFrameTime = DispatchTime.now()
-            state.lastKeepaliveTime = nil
             state.hasReceivedFirstFrame = false
         }
 
@@ -585,7 +578,7 @@ class ScreenCapture {
             if self.followsMainDisplay,
                hasHadFrames,
                elapsed > 1.5,
-               let lastBuffer = self.lastPixelBuffer {
+               let lastBuffer = self.pacingLock.withLock({ $0.latest }) {
                 // A current-display SCStream can silently stop reporting
                 // changed frames while remaining attached and error-free.
                 // Compare it with a one-shot capture so a genuinely idle
@@ -594,21 +587,15 @@ class ScreenCapture {
                 return
             }
 
-            if elapsed > 5.0 {
-                if hasHadFrames, let lastBuffer = self.lastPixelBuffer {
-                    // Screen is idle — SCStream is healthy but not delivering frames (macOS optimization).
-                    // Re-send the last captured frame as a keepalive so the tablet stays connected.
-                    self.sendCachedFrameKeepaliveIfNeeded(lastBuffer)
+            if elapsed > 5.0 && !hasHadFrames {
+                debugLog("No frames received within 5s — recovering SCStream")
+                self.stopFrameMonitor()
+                if !self.restartAttempted {
+                    debugLog("Attempting SCStream restart...")
+                    self.restartStream()
                 } else {
-                    debugLog("No frames received within 5s — recovering SCStream")
-                    self.stopFrameMonitor()
-                    if !self.restartAttempted {
-                        debugLog("Attempting SCStream restart...")
-                        self.restartStream()
-                    } else {
-                        debugLog("Restart already attempted — falling back to CGDisplayStream")
-                        self.attemptFallbackCapture()
-                    }
+                    debugLog("Restart already attempted — falling back to CGDisplayStream")
+                    self.attemptFallbackCapture()
                 }
             }
         }
@@ -616,46 +603,16 @@ class ScreenCapture {
         frameMonitorTimer = timer
     }
 
-    private func sendCachedFrameKeepaliveIfNeeded(_ pixelBuffer: CVPixelBuffer) {
-        let now = DispatchTime.now()
-        let shouldSend = stateLock.withLock { state -> Bool in
-            if let last = state.lastKeepaliveTime {
-                let elapsed = Double(now.uptimeNanoseconds - last.uptimeNanoseconds) / 1_000_000_000
-                if elapsed < 5.0 { return false }
-            }
-            state.lastKeepaliveTime = now
-            return true
-        }
-        guard shouldSend else { return }
-
-        debugLog("Screen idle — sending cached-frame keepalive")
-        let pts = CMTime(
-            value: CMTimeValue(now.uptimeNanoseconds / 1000),
-            timescale: 1_000_000
-        )
-        let pixelBufferBox = PixelBufferBox(pixelBuffer)
-        encodeQueue?.async { [weak self] in
-            self?.encoder?.encode(
-                pixelBuffer: pixelBufferBox.value,
-                presentationTimeStamp: pts
-            )
-        }
-    }
-
     /// ScreenCaptureKit occasionally leaves a current-display SCStream alive
     /// but stale. A one-shot capture goes through an independent code path and
     /// lets us distinguish that failure from ScreenCaptureKit's normal
     /// "no frames for an unchanged desktop" optimization.
-    private func checkCurrentDisplayCaptureHealth(against cachedBuffer: CVPixelBuffer) {
+    private func checkCurrentDisplayCaptureHealth(against cachedBuffer: PixelBufferBox) {
         guard !isHealthCheckRunning, !isRestarting, let display else { return }
 
-        guard #available(macOS 14.0, *) else {
-            sendCachedFrameKeepaliveIfNeeded(cachedBuffer)
-            return
-        }
+        guard #available(macOS 14.0, *) else { return }
 
         isHealthCheckRunning = true
-        let cachedBufferBox = PixelBufferBox(cachedBuffer)
 
         let (width, height) = encodeSize(for: codec)
         let filter = SCContentFilter(display: display, excludingWindows: [])
@@ -674,28 +631,26 @@ class ScreenCapture {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isHealthCheckRunning = false
+                // If capture resumed during the snapshot, the old image is
+                // expected to differ. Restarting would interrupt live motion.
+                guard self.pacingLock.withLock({ $0.latest === cachedBuffer }) else { return }
 
                 if let error {
                     debugLog("Current-display health snapshot failed: \(error.localizedDescription)")
-                    self.sendCachedFrameKeepaliveIfNeeded(cachedBufferBox.value)
                     return
                 }
 
                 guard let sampleBuffer,
                       let freshBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
                     debugLog("Current-display health snapshot returned no pixel buffer")
-                    self.sendCachedFrameKeepaliveIfNeeded(cachedBufferBox.value)
                     return
                 }
 
                 let difference = Self.sampledLumaDifference(
-                    cachedBufferBox.value,
+                    cachedBuffer.value,
                     freshBuffer
                 )
-                guard difference > 0.5 else {
-                    self.sendCachedFrameKeepaliveIfNeeded(cachedBufferBox.value)
-                    return
-                }
+                guard difference > 0.5 else { return }
 
                 debugLog(
                     "Current-display capture is stale " +
@@ -860,9 +815,8 @@ class ScreenCapture {
             pixelFormat: pixelFormat,
             properties: nil,
             queue: captureQueue,
-            handler: { [weak self] _, _, frameSurface, _ in
-                guard let self = self, let surface = frameSurface else { return }
-                self.recordSourceFrame(at: DispatchTime.now(), label: "CGDisplayStream")
+            handler: { [weak self] status, _, frameSurface, _ in
+                guard let self, status == .frameComplete, let surface = frameSurface else { return }
 
                 var unmanagedPB: Unmanaged<CVPixelBuffer>?
                 let attrs: [String: Any] = [
@@ -876,9 +830,7 @@ class ScreenCapture {
                 )
 
                 guard cvReturn == kCVReturnSuccess, let pb = unmanagedPB?.takeRetainedValue() else { return }
-                self.lastPixelBuffer = pb
-                let boxedBuffer = PixelBufferBox(pb)
-                self.pacingLock.withLock { $0.latestPixelBuffer = boxedBuffer }
+                self.recordSourceFrame(pb, label: "CGDisplayStream")
             }
         ) else {
             debugLog("Failed to create CGDisplayStream — fallback unavailable")
@@ -922,8 +874,7 @@ class ScreenCapture {
         stopFrameMonitor()
         framePacingTimer?.cancel()
         framePacingTimer = nil
-        pacingLock.withLock { $0.latestPixelBuffer = nil }
-        lastPixelBuffer = nil
+        pacingLock.withLock { $0 = PacingState() }
 
         let (width, height) = encodeSize(for: newCodec)
         let server = currentServer
@@ -954,7 +905,7 @@ class ScreenCapture {
         stopFrameMonitor()
         framePacingTimer?.cancel()
         framePacingTimer = nil
-        pacingLock.withLock { $0.latestPixelBuffer = nil }
+        pacingLock.withLock { $0 = PacingState() }
 
         // Stop SCStream
         Task {
@@ -976,7 +927,6 @@ class ScreenCapture {
         // Reset state
         stateLock.withLock { state in
             state.lastFrameTime = nil
-            state.lastKeepaliveTime = nil
             state.hasReceivedFirstFrame = false
             state.fallbackActive = false
             state.captureStatsStartTime = nil

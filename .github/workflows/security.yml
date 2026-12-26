@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
 
@@ -31,4 +31,12 @@ jobs:
 
       - name: Scan committed history and proposed changes
         run: |
-          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --exit-code 1 .
+          REPORT="$RUNNER_TEMP/gitleaks-report.json"
+          status=0
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --exit-code 1 \
+            --report-format json --report-path "$REPORT" . || status=$?
+          if [ -f "$REPORT" ]; then
+            # Print identifiers only; never print matches or secret values.
+            jq 'map({RuleID, File, StartLine, Commit, Fingerprint})' "$REPORT"
+          fi
+          exit "$status"

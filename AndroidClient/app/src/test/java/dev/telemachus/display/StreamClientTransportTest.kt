@@ -28,7 +28,6 @@ class StreamClientTransportTest {
                 assertArrayEquals(payload, bytes.copyOf(size))
                 assertTrue(timestamp > 0)
                 assertTrue(keyframe)
-                client.releaseBuffer(bytes)
                 received.countDown()
             }
             try {

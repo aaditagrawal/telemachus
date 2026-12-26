@@ -30,6 +30,7 @@ class WirelessTabController(
     ) -> Unit,
 ) {
     data class Views(
+        val displayLayers: DisplayLayers,
         val connecting: View,
         val firstTime: View,
         val connected: View,
@@ -102,6 +103,7 @@ class WirelessTabController(
     private fun transition(next: State) {
         android.util.Log.i("WirelessTabController", "transition $state → $next")
         state = next
+        views.displayLayers.searching = next == State.CONNECTING
         views.connecting.visibility = if (next == State.CONNECTING) View.VISIBLE else View.GONE
         views.firstTime.visibility = if (next == State.FIRST_TIME) View.VISIBLE else View.GONE
         views.connected.visibility = if (next == State.CONNECTED) View.VISIBLE else View.GONE

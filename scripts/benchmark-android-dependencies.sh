@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BASE=6aa289d1bd04604031eeab150314b65197ad1455
+BASE=526dfb504011e3dbc9c2e4a4cb0c6e26185701a2
 FIXTURES="$(mktemp -d)"
 trap 'rm -rf "$FIXTURES"' EXIT
 
@@ -27,7 +27,7 @@ gradle.beforeProject { project ->
             project.tasks.matching { it.name == 'compileDebugUnitTestKotlin' }.configureEach {
                 source(System.getenv('TELEMACHUS_BENCHMARK_FIXTURES'))
             }
-            project.dependencies.add('testImplementation', 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0')
+            project.dependencies.add('testImplementation', 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0')
             project.tasks.withType(Test).configureEach {
                 testLogging.showStandardStreams = true
                 outputs.upToDateWhen { false }

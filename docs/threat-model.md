@@ -28,11 +28,24 @@ system frameworks, and declared third-party dependencies are trusted.
 | --- | --- | --- |
 | Unauthorized USB viewer | ADB device authorization and loopback transport | A compromised local process or authorized computer remains trusted |
 | Unauthorized LAN viewer/controller | Random 256-bit bearer token | Token and content are plaintext and replayable |
+| Screenshots or recordings of the mirrored Mac display | Telemachus sets `FLAG_SECURE` while connected by default | Protection depends on Android enforcing the flag and the user keeping capture disabled |
 | Connection eviction or resource exhaustion | Length bounds and a single active stream | Admission must complete before replacing the trusted client; rate limiting is limited |
 | Malformed network input | Fixed message types and bounded fields | Native codec and parser bugs remain possible |
 | Credential recovery from backup | Pairing reset | Android backup must exclude paired-host credentials |
 | Malicious release substitution | Platform signing when configured, published checksums | Unsigned source builds require users to verify provenance manually |
 | Private API breakage | Documented macOS floor and local fallback behavior | `CGVirtualDisplay` is unsupported and can change without notice |
+
+## Android screen capture
+
+While connected, turning on **Display settings → Allow Screenshots and Screen
+Recording** removes `FLAG_SECURE` immediately. Screenshots and apps already
+recording or sharing the Android screen can then capture private content on
+the Mac display. Telemachus does not start a recording or override device
+policies.
+
+The switch is off by default. Android remembers your choice for all future
+USB and wireless connections on this device, even to other Macs. Turning it
+off restores protection immediately but cannot undo earlier captures.
 
 ## Deployment guidance
 

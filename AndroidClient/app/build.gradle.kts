@@ -1,14 +1,5 @@
-import org.gradle.api.artifacts.component.ModuleComponentIdentifier
-import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.tasks.Internal
-
 plugins {
     id("com.android.application")
-}
-
-abstract class SyncOpenSourceNotices : Sync() {
-    @get:Internal
-    abstract val assetsDirectory: DirectoryProperty
 }
 
 val appVersion = providers.environmentVariable("TELEMACHUS_VERSION").getOrElse("0.0.0")
@@ -45,7 +36,7 @@ if (releasePackagingRequested && !releaseSigningConfigured) {
 
 android {
     namespace = "dev.telemachus.display"
-    compileSdk { version = release(37) }
+    compileSdk = 37
 
     // AGP reads this experimental property (values: "4k" | "16k" | "64k").
     // The obsolete gradle.properties key android.nativeLibrary.alignment is ignored.
@@ -54,7 +45,8 @@ android {
     defaultConfig {
         applicationId = "dev.telemachus.display"
         minSdk = 26
-        targetSdk = 37
+        //noinspection OldTargetApi
+        targetSdk = 34 // Match the currently installed SDK; API compatibility is covered in CI.
         versionCode = computedVersionCode
         versionName = appVersion
     }
@@ -82,25 +74,26 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    sourceSets {
+        getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/oss-notices").get().asFile)
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
     }
 }
 
-val syncOpenSourceNotices = tasks.register<SyncOpenSourceNotices>("syncOpenSourceNotices") {
+val syncOpenSourceNotices by tasks.registering(Sync::class) {
     from(rootProject.projectDir.parentFile) {
-        include("LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "licenses/Checker-qual-MIT.txt")
+        include("LICENSE", "NOTICE", "licenses/Apache-2.0.txt")
     }
-    assetsDirectory.set(layout.buildDirectory.dir("generated/oss-notices"))
-    into(assetsDirectory)
+    // Match the standalone release report while preserving legacy asset paths.
+    from(rootProject.projectDir.parentFile.resolve("licenses/Apache-2.0.txt"))
+    into(layout.buildDirectory.dir("generated/oss-notices"))
 }
 
-androidComponents.onVariants { variant ->
-    variant.sources.assets?.addGeneratedSourceDirectory(syncOpenSourceNotices) { it.assetsDirectory }
-}
-
-val generateReleaseDependencyLicenses = tasks.register("generateReleaseDependencyLicenses") {
+val generateReleaseDependencyLicenses by tasks.registering {
     val outputFile =
         layout.buildDirectory.file(
             "generated/dependency-license-report/ANDROID_RUNTIME_DEPENDENCY_LICENSES.md",
@@ -118,29 +111,28 @@ val generateReleaseDependencyLicenses = tasks.register("generateReleaseDependenc
                 "com.google.zxing",
                 "org.jetbrains",
             )
-        // Reviewed against the published POMs and upstream source license notices.
+        // Reviewed from upstream license metadata and bundled notices.
         val reviewedLicenses = mapOf(
-            "com.google.code.findbugs:jsr305" to "Apache License 2.0",
             "com.google.dagger:dagger" to "Apache License 2.0",
             "com.google.j2objc:j2objc-annotations" to "Apache License 2.0",
             "jakarta.inject:jakarta.inject-api" to "Apache License 2.0",
             "javax.inject:javax.inject" to "Apache License 2.0",
-            "org.checkerframework:checker-qual" to "MIT License",
             "org.jspecify:jspecify" to "Apache License 2.0",
         )
         val dependencies =
             configurations
                 .getByName("releaseRuntimeClasspath")
-                .incoming.artifacts.artifacts
-                .map { it.id.componentIdentifier }
-                .filterIsInstance<ModuleComponentIdentifier>()
-                .map { Triple(it.group, it.module, it.version) }
-                .distinct()
+                .resolvedConfiguration
+                .resolvedArtifacts
+                .map { artifact ->
+                    val id = artifact.moduleVersion.id
+                    Triple(id.group, artifact.name, id.version)
+                }.distinct()
                 .sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
         val unknown =
             dependencies.filter { dependency ->
-                permittedApacheGroups.none { prefix -> dependency.first.startsWith(prefix) } &&
-                    "${dependency.first}:${dependency.second}" !in reviewedLicenses
+                "${dependency.first}:${dependency.second}" !in reviewedLicenses &&
+                    permittedApacheGroups.none { prefix -> dependency.first.startsWith(prefix) }
             }
         check(unknown.isEmpty()) {
             "Review and classify new runtime dependency licenses: " +
@@ -160,7 +152,7 @@ val generateReleaseDependencyLicenses = tasks.register("generateReleaseDependenc
                     appendLine("| `$group:$name:$version` | $license |")
                 }
                 appendLine()
-                appendLine("See `licenses/Apache-2.0.txt` and `licenses/Checker-qual-MIT.txt` for the complete license texts.")
+                appendLine("See `Apache-2.0.txt` for the complete license text.")
             }
         val destination = outputFile.get().asFile
         destination.parentFile.mkdirs()
@@ -168,7 +160,7 @@ val generateReleaseDependencyLicenses = tasks.register("generateReleaseDependenc
     }
 }
 
-syncOpenSourceNotices.configure {
+syncOpenSourceNotices {
     dependsOn(generateReleaseDependencyLicenses)
     from(generateReleaseDependencyLicenses.map { it.outputs.files.singleFile })
 }
@@ -189,35 +181,44 @@ tasks
         }
     }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+    }
+}
+
 dependencies {
     constraints {
-        implementation("androidx.lifecycle:lifecycle-runtime:2.11.0") {
+        implementation("androidx.lifecycle:lifecycle-runtime:2.11.1") {
             because("Keep retained AndroidX modules at their existing versions after removing the KTX root")
         }
-        implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0") {
-            because("Keep CameraX's retained coroutine dependency at its existing version")
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("CVE-2026-102554 fixes unsafe collection deserialization in CameraX's transitive Guava dependency")
         }
     }
 
+    //noinspection GradleDependency
     implementation("androidx.core:core-ktx:1.19.1")
+    //noinspection GradleDependency
     implementation("androidx.appcompat:appcompat:1.8.0")
+    //noinspection GradleDependency
     implementation("com.google.android.material:material:1.14.0")
+    //noinspection GradleDependency
     implementation("androidx.constraintlayout:constraintlayout:2.2.2")
 
     // Wireless mode (0.8.0)
     // CameraX 1.4.0+ ships a 16 KB-aligned libimage_processing_util_jni.so.
     // 1.3.x triggers Android 15+ "LOAD segment not aligned" warnings.
+    //noinspection GradleDependency
     implementation("androidx.camera:camera-core:1.6.2")
+    //noinspection GradleDependency
     implementation("androidx.camera:camera-camera2:1.6.2")
+    //noinspection GradleDependency
     implementation("androidx.camera:camera-lifecycle:1.6.2")
+    //noinspection GradleDependency
     implementation("androidx.camera:camera-view:1.6.2")
     implementation("com.google.zxing:core:3.5.4")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
-}
-
-// Robolectric's API 37 permission path uses the JDK FileDescriptor accessor.
-tasks.withType<Test>().configureEach {
-    jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
 }

@@ -44,7 +44,6 @@ class StreamDependencyPerformanceTest {
             client.onConnectionStatus = { if (it) connected.countDown() }
             client.onFrameReceived = { bytes, size, _, sync ->
                 frame(bytes, size, sync)
-                client.releaseBuffer(bytes)
             }
             scope.launch {
                 if (wireless) client.connectWireless(ByteArray(32), "benchmark-device") else client.connect()
@@ -75,7 +74,6 @@ class StreamDependencyPerformanceTest {
             client.onConnectionStatus = { if (it) connected.countDown() }
             client.onFrameReceived = { bytes, size, _, sync ->
                 frame(bytes, size, sync)
-                client.releaseBuffer(bytes)
             }
             worker.start(client) {
                 if (wireless) client.connectWireless(ByteArray(32), "benchmark-device") else client.connect()

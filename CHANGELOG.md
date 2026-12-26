@@ -18,6 +18,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+<a id="v0.0.7-experimental-display-layers"></a>
+## [v0.0.7-experimental-display-layers] - 2026-12-19
+
+### Changed
+- Mac and Android now show the connection state in words and with a stack of
+  displays. The layers move while searching and settle on the Mac when streaming
+  starts. Open **Connection details** for USB setup and troubleshooting.
+- The Mac skips encoding without a receiver and sends fewer frames when the
+  screen is still. Android reuses its receive buffer, and Linux copies less
+  frame data (#34).
+
+### Added
+- Adjust tablet brightness from the Mac after granting **System brightness
+  access** on Android and reconnecting. Update both apps to use this control
+  (thanks to @VariableThe, #32, #33, #34).
+- Android users can opt in to screenshots and recording in **Display settings**.
+  Capture stays blocked by default. Turning it on also allows capture on future
+  connections until you turn it off (#28).
+- The Mac can create up to four virtual displays and stream the selected one.
+  A [Linux receiver](https://github.com/aaditagrawal/telemachus/blob/v0.0.7-experimental-display-layers/LinuxClient/README.md)
+  is available from source, with Tailscale discovery and optional remote startup
+  from the Mac (#24, #27).
+
+### Fixed
+- Switching from USB to Wireless clears the Android retry indicator. A late
+  USB check can no longer replace the wireless instructions.
+- Local Mac builds can reuse a signing identity across updates. If an ad-hoc
+  build loses screen capture or touch access, follow the permission recovery
+  instructions in the Mac app (#25).
+
+---
+
 <a id="v0.0.6-experimental-settings-dismissal"></a>
 ## [v0.0.6-experimental-settings-dismissal] - 2026-10-19
 
@@ -387,7 +419,8 @@ Bug fixes and UX improvements for website and DMG installer.
 
 ---
 
-[Unreleased]: https://github.com/aaditagrawal/telemachus/compare/0.12.0...HEAD
+[Unreleased]: https://github.com/aaditagrawal/telemachus/compare/v0.0.7-experimental-display-layers...HEAD
+[v0.0.7-experimental-display-layers]: https://github.com/aaditagrawal/telemachus/releases/tag/v0.0.7-experimental-display-layers
 [0.12.0]: https://github.com/aaditagrawal/telemachus/releases/tag/0.12.0
 [0.6.8]: https://github.com/tranvuongquocdat/SideScreen/compare/0.6.5...0.6.8
 [0.6.5]: https://github.com/tranvuongquocdat/SideScreen/compare/0.6.2...0.6.5
