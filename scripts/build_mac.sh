@@ -30,10 +30,9 @@ lipo -create \
   .build/x86_64-apple-macosx/release/Telemachus \
   -output .build/release-universal/Telemachus
 
-echo "Packaging ad-hoc signed source build..."
-TELEMACHUS_SIGNING_IDENTITY=- \
-TELEMACHUS_ARTIFACT_SUFFIX=mac-universal-unsigned-source-build \
-    "$ROOT_DIR/scripts/package_mac.sh"
+echo "Packaging macOS source build..."
+# Inherit the signing identity, but never a release artifact label.
+TELEMACHUS_ARTIFACT_SUFFIX="" "$ROOT_DIR/scripts/package_mac.sh"
 
 echo ""
 echo "Build successful!"

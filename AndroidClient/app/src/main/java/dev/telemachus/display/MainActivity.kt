@@ -8,11 +8,13 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.MediaFormat
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.method.LinkMovementMethod
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.View
@@ -24,15 +26,16 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
+import dev.telemachus.display.StreamClient.WirelessConnectError
 import dev.telemachus.display.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private fun mainDiag(msg: String) = DiagLog.log("MA", msg)
 
@@ -158,15 +161,15 @@ class MainActivity : AppCompatActivity() {
             if (!isChecked) return@addOnButtonCheckedListener
             val mode = if (checkedId == R.id.modeWireless) ConnectionMode.WIRELESS else ConnectionMode.USB
             prefs.connectionMode = mode
-            applyModeVisibility(mode)
             if (mode == ConnectionMode.WIRELESS) {
                 automaticUsbConnect = false
                 autoConnectHandler.removeCallbacks(autoConnectRunnable)
-                wirelessController.show()
             } else if (!isConnected) {
                 automaticUsbConnect = true
                 scheduleAutomaticUsbConnect(150)
             }
+            applyModeVisibility(mode)
+            if (mode == ConnectionMode.WIRELESS) wirelessController.show()
         }
     }
 
@@ -192,6 +195,7 @@ class MainActivity : AppCompatActivity() {
                 activity = this,
                 views =
                     WirelessTabController.Views(
+                        displayLayers = binding.displayLayers,
                         connecting = binding.wirelessConnecting,
                         firstTime = binding.wirelessFirstTime,
                         connected = binding.wirelessConnected,
@@ -253,16 +257,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Keep the tablet awake and its streamed Mac pixels out of screenshots only while connected. */
-    private fun setStreamingWindowState(enabled: Boolean) {
-        val streamingFlags =
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_SECURE
-        if (enabled) {
-            window.addFlags(streamingFlags)
-        } else {
-            window.clearFlags(streamingFlags)
-        }
+    /** Keep the screen awake while connected, and block capture unless the user opted in. */
+    internal fun setStreamingWindowState(connected: Boolean) {
+        isConnected = connected
+        val keepScreenOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+        val flags =
+            when {
+                !connected -> 0
+                prefs.allowScreenCapture -> keepScreenOn
+                else -> keepScreenOn or secure
+            }
+        window.setFlags(flags, keepScreenOn or secure)
     }
 
     /**
@@ -352,6 +358,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupUI() {
+        binding.forkCredit.movementMethod = LinkMovementMethod.getInstance()
         binding.connectButton.setOnClickListener {
             var host =
                 binding.hostInput.text
@@ -373,8 +380,8 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            updateStatus("Checking for your Mac…")
             automaticUsbConnect = true
+            updateDisconnectedHeader(ConnectionMode.USB)
             connect(host, port, automatic = true)
         }
 
@@ -397,6 +404,8 @@ class MainActivity : AppCompatActivity() {
             )
             if (connectionDetailsVisible) {
                 updateChecklist()
+            } else {
+                updateDisconnectedHeader(ConnectionMode.USB)
             }
         }
 
@@ -416,22 +425,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatus(status: String) {
         runOnUiThread {
-            binding.statusText.text = status
+            binding.connectionSubtitle.text = status
         }
     }
 
     private fun updateDisconnectedHeader(mode: ConnectionMode) {
         if (!::binding.isInitialized || isConnected) return
+        binding.displayLayers.searching = mode == ConnectionMode.USB && automaticUsbConnect
         if (mode == ConnectionMode.USB) {
-            binding.connectionTitle.setText(R.string.waiting_for_mac)
-            binding.connectionSubtitle.setText(R.string.usb_waiting_description)
-            binding.connectionProgress.visibility = View.VISIBLE
-            binding.connectButton.setText(R.string.try_again)
-            updateStatus(getString(R.string.looking_for_mac))
+            binding.connectionTitle.setText(
+                if (automaticUsbConnect) R.string.looking_for_mac else R.string.connect_over_usb,
+            )
+            binding.connectionSubtitle.setText(
+                if (automaticUsbConnect) R.string.usb_retry_description else R.string.usb_waiting_description,
+            )
+            binding.connectButton.setText(if (automaticUsbConnect) R.string.try_again else R.string.connect)
         } else {
             binding.connectionTitle.setText(R.string.connect_wirelessly)
             binding.connectionSubtitle.setText(R.string.wireless_pair_once)
-            binding.connectionProgress.visibility = View.GONE
         }
     }
 
@@ -458,8 +469,11 @@ class MainActivity : AppCompatActivity() {
         binding.settingsPanel.visibility = View.VISIBLE
         binding.settingsButton.visibility = View.GONE
         binding.statusBar.visibility = View.GONE
+        binding.fpsText.setText(R.string.placeholder_dashes)
+        binding.bitrateText.setText(R.string.placeholder_dashes)
+        binding.resolutionText.setText(R.string.placeholder_dashes)
+        binding.latencyText.setText(R.string.placeholder_dashes)
         binding.connectButton.isEnabled = true
-        binding.statusIndicator.setBackgroundResource(R.drawable.status_indicator_waiting)
         updateDisconnectedHeader(prefs.connectionMode)
     }
 
@@ -567,6 +581,7 @@ class MainActivity : AppCompatActivity() {
         val view = dialog.findViewById<View>(android.R.id.content)
         view.findViewById<View>(R.id.settingsScrim).setOnClickListener { dialog.dismiss() }
         val showStatsSwitch = view.findViewById<SwitchMaterial>(R.id.showStatsSwitch)
+        val allowScreenCaptureSwitch = view.findViewById<SwitchMaterial>(R.id.allowScreenCaptureSwitch)
         val opacitySlider = view.findViewById<Slider>(R.id.opacitySlider)
         val opacityValue = view.findViewById<TextView>(R.id.opacityValue)
         val resetButton = view.findViewById<View>(R.id.resetPositionButton)
@@ -578,47 +593,74 @@ class MainActivity : AppCompatActivity() {
         // a no-op and confuses users into clicking it twice.
         disconnectButton.visibility = if (isConnected) View.VISIBLE else View.GONE
 
-        // Position buttons (8 directions)
-        val cornerTopLeft = view.findViewById<MaterialButton>(R.id.cornerTopLeft)
-        val cornerTopRight = view.findViewById<MaterialButton>(R.id.cornerTopRight)
-        val cornerBottomLeft = view.findViewById<MaterialButton>(R.id.cornerBottomLeft)
-        val cornerBottomRight = view.findViewById<MaterialButton>(R.id.cornerBottomRight)
-        val positionTopCenter = view.findViewById<MaterialButton>(R.id.positionTopCenter)
-        val positionBottomCenter = view.findViewById<MaterialButton>(R.id.positionBottomCenter)
-        val positionCenterLeft = view.findViewById<MaterialButton>(R.id.positionCenterLeft)
-        val positionCenterRight = view.findViewById<MaterialButton>(R.id.positionCenterRight)
-
         // Load current settings
         showStatsSwitch.isChecked = prefs.showStatsOverlay
+        allowScreenCaptureSwitch.isChecked = prefs.allowScreenCapture
         opacitySlider.value = prefs.overlayOpacity
-        opacityValue.text = "${(prefs.overlayOpacity * 100).toInt()}%"
+        opacityValue.text = "${(prefs.overlayOpacity * 100).roundToInt()}%"
 
-        // Highlight current position selection (8 positions)
-        // 0=BottomRight, 1=BottomLeft, 2=TopRight, 3=TopLeft
-        // 4=TopCenter, 5=BottomCenter, 6=CenterLeft, 7=CenterRight
-        fun updatePositionSelection(selectedPosition: Int) {
-            val buttons =
-                listOf(
-                    cornerBottomRight,
-                    cornerBottomLeft,
-                    cornerTopRight,
-                    cornerTopLeft,
-                    positionTopCenter,
-                    positionBottomCenter,
-                    positionCenterLeft,
-                    positionCenterRight,
-                )
-            buttons.forEachIndexed { index, button ->
-                if (index == selectedPosition) {
-                    button.backgroundTintList =
-                        android.content.res.ColorStateList
-                            .valueOf(0x334CAF50)
-                } else {
-                    button.backgroundTintList = null
-                }
+        // Order matches the saved settingsButtonCorner values and ConstraintSet positions.
+        val positions =
+            listOf(
+                R.id.cornerBottomRight,
+                R.id.cornerBottomLeft,
+                R.id.cornerTopRight,
+                R.id.cornerTopLeft,
+                R.id.positionTopCenter,
+                R.id.positionBottomCenter,
+                R.id.positionCenterLeft,
+                R.id.positionCenterRight,
+            ).map { view.findViewById<View>(it) }
+        val positionName = view.findViewById<TextView>(R.id.positionName)
+
+        fun showPosition(position: Int) {
+            positions.forEachIndexed { index, button -> button.isSelected = index == position }
+            positionName.text = positions[position].contentDescription
+        }
+
+        showPosition(prefs.settingsButtonCorner)
+        positions.forEachIndexed { index, button ->
+            button.setOnClickListener {
+                prefs.settingsButtonCorner = index
+                showPosition(index)
+                updateSettingsButtonPosition(index)
             }
         }
-        updatePositionSelection(prefs.settingsButtonCorner)
+        resetSettingsBtn.setOnClickListener { positions.first().performClick() }
+
+        fun showCaptureAccess(allowed: Boolean) {
+            val description = view.findViewById<TextView>(R.id.captureDescription)
+            description.setText(if (allowed) R.string.screen_capture_allowed else R.string.screen_capture_description)
+            description.setTextColor(getColor(if (allowed) R.color.warning else R.color.muted))
+        }
+
+        showCaptureAccess(prefs.allowScreenCapture)
+        view.findViewById<TextView>(R.id.brightnessDescription).setText(
+            when {
+                !Settings.System.canWrite(this) -> R.string.brightness_access_needed
+                streamClient?.brightnessActive == true -> R.string.brightness_access_active
+                else -> R.string.brightness_access_granted
+            },
+        )
+
+        view.findViewById<View>(R.id.brightnessPermissionButton).setOnClickListener {
+            dialog.dismiss()
+            val intent =
+                Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.fromParts("package", packageName, null),
+                )
+            try {
+                startActivity(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(
+                    this,
+                    R.string.brightness_settings_unavailable,
+                    android.widget.Toast.LENGTH_LONG,
+                )
+                    .show()
+            }
+        }
 
         // Setup listeners
         showStatsSwitch.setOnCheckedChangeListener { _, isChecked ->
@@ -626,79 +668,28 @@ class MainActivity : AppCompatActivity() {
             updateOverlayVisibility(isChecked)
         }
 
+        allowScreenCaptureSwitch.setOnCheckedChangeListener { _, isChecked ->
+            prefs.allowScreenCapture = isChecked
+            setStreamingWindowState(isConnected)
+            showCaptureAccess(isChecked)
+        }
+
         opacitySlider.addOnChangeListener { _, value, _ ->
             prefs.overlayOpacity = value
             updateOverlayOpacity(value)
             updateSettingsButtonOpacity(value)
-            opacityValue.text = "${(value * 100).toInt()}%"
+            opacityValue.text = "${(value * 100).roundToInt()}%"
         }
 
         resetButton.setOnClickListener {
             prefs.overlayX = -1f
             prefs.overlayY = -1f
-            // Use displayMetrics for reliable positioning
-            val dm = resources.displayMetrics
             binding.statusBar
                 .animate()
-                .x(dm.widthPixels - binding.statusBar.width - 48f)
-                .y(48f)
+                .translationX(0f)
+                .translationY(0f)
                 .setDuration(300)
                 .start()
-        }
-
-        // Position button listeners (8 directions)
-        cornerBottomRight.setOnClickListener {
-            prefs.settingsButtonCorner = 0
-            updatePositionSelection(0)
-            updateSettingsButtonPosition(0)
-        }
-
-        cornerBottomLeft.setOnClickListener {
-            prefs.settingsButtonCorner = 1
-            updatePositionSelection(1)
-            updateSettingsButtonPosition(1)
-        }
-
-        cornerTopRight.setOnClickListener {
-            prefs.settingsButtonCorner = 2
-            updatePositionSelection(2)
-            updateSettingsButtonPosition(2)
-        }
-
-        cornerTopLeft.setOnClickListener {
-            prefs.settingsButtonCorner = 3
-            updatePositionSelection(3)
-            updateSettingsButtonPosition(3)
-        }
-
-        positionTopCenter.setOnClickListener {
-            prefs.settingsButtonCorner = 4
-            updatePositionSelection(4)
-            updateSettingsButtonPosition(4)
-        }
-
-        positionBottomCenter.setOnClickListener {
-            prefs.settingsButtonCorner = 5
-            updatePositionSelection(5)
-            updateSettingsButtonPosition(5)
-        }
-
-        positionCenterLeft.setOnClickListener {
-            prefs.settingsButtonCorner = 6
-            updatePositionSelection(6)
-            updateSettingsButtonPosition(6)
-        }
-
-        positionCenterRight.setOnClickListener {
-            prefs.settingsButtonCorner = 7
-            updatePositionSelection(7)
-            updateSettingsButtonPosition(7)
-        }
-
-        resetSettingsBtn.setOnClickListener {
-            prefs.settingsButtonCorner = 0
-            updatePositionSelection(0)
-            updateSettingsButtonPosition(0)
         }
 
         disconnectButton.setOnClickListener {
@@ -894,10 +885,6 @@ class MainActivity : AppCompatActivity() {
                     MediaFormat.MIMETYPE_VIDEO_HEVC
                 }
             videoDecoder = VideoDecoder(holder.surface, displayObj, displayWidth, displayHeight, mime)
-            // Wire up buffer release callback
-            videoDecoder?.onFrameDecoded = { buffer ->
-                streamClient?.releaseBuffer(buffer)
-            }
             videoDecoder?.onKeyframeRequired = { force, reason ->
                 streamClient?.requestKeyframe(force = force, reason = reason)
             }
@@ -916,30 +903,32 @@ class MainActivity : AppCompatActivity() {
     /**
      * Wire up all StreamClient callbacks. Used by both USB connect() and wireless connectWireless().
      */
-    private fun setupStreamClientCallbacks() {
-        streamClient?.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
+    private fun setupStreamClientCallbacks(client: StreamClient) {
+        client.onTabletBrightness = { requested ->
+            runOnUiThread {
+                if (streamClient === client && client.brightnessActive) {
+                    client.reportTabletBrightness(TabletBrightness.applyAndRead(this, requested))
+                }
+            }
+        }
+        client.onFrameReceived = { frameData, frameSize, timestamp, isKeyframe ->
             val dec = videoDecoder
             if (dec != null) {
                 dec.decode(frameData, frameSize, timestamp, isKeyframe)
             } else {
                 mainDiag("FRAME DROPPED: videoDecoder is null!")
-                streamClient?.releaseBuffer(frameData)
             }
         }
 
-        videoDecoder?.onFrameDecoded = { buffer ->
-            streamClient?.releaseBuffer(buffer)
-        }
-
-        streamClient?.onLatencyMeasured = { rttMs ->
+        client.onLatencyMeasured = { rttMs ->
             runOnUiThread {
                 binding.latencyText.text = String.format(Locale.US, "%.1f ms", rttMs)
             }
         }
 
-        streamClient?.onConnectionStatus = { connected ->
+        client.onConnectionStatus = { connected ->
             runOnUiThread {
-                isConnected = connected
+                if (streamClient !== client) return@runOnUiThread
                 setStreamingWindowState(connected)
                 if (connected) {
                     startPingTimer()
@@ -977,8 +966,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        streamClient?.onServerShutdown = {
+        client.onServerShutdown = {
             runOnUiThread {
+                if (streamClient !== client) return@runOnUiThread
                 automaticUsbConnect = false
                 autoConnectHandler.removeCallbacks(autoConnectRunnable)
                 log("📴 Server initiated shutdown — closing app")
@@ -986,7 +976,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        streamClient?.onDisplaySize = { width, height, rotation ->
+        client.onDisplaySize = { width, height, rotation ->
             mainDiag("onDisplaySize: ${width}x$height @ $rotation°")
             warnIfAvcOnlyWithoutNegotiation()
             displayWidth = width
@@ -1011,15 +1001,13 @@ class MainActivity : AppCompatActivity() {
                 binding.resolutionText.text = getString(R.string.resolution_format, width, height)
                 binding.connectButton.isEnabled = false
                 binding.disconnectButton.isEnabled = true
-                binding.statusIndicator.setBackgroundResource(R.drawable.status_indicator_green)
-                updateStatus(getString(R.string.connected_streaming))
                 showConnectedStreamUi()
                 applyRotation(rotation)
             }
             log("Display: ${width}x$height @ $rotation°")
         }
 
-        streamClient?.onStats = { fps, mbps ->
+        client.onStats = { fps, mbps ->
             runOnUiThread {
                 binding.fpsText.text = String.format(Locale.US, "%.1f", fps)
                 binding.bitrateText.text = String.format(Locale.US, "%.1f Mbps", mbps)
@@ -1034,24 +1022,25 @@ class MainActivity : AppCompatActivity() {
         deviceName: String,
         macName: String,
     ) {
+        val client = StreamClient(host, port, applicationContext)
+        streamClient = client
+        setupStreamClientCallbacks(client)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 log("Connecting wirelessly to $macName at $host:$port...")
-                streamClient = StreamClient(host, port, applicationContext)
-                setupStreamClientCallbacks()
-                streamClient?.connectWireless(token, deviceName)
+                client.connectWireless(token, deviceName)
                 // NOTE: onConnectSuccess is fired from the onConnectionStatus(true)
                 // listener (above) right after handshake OK — not here. This line
                 // would otherwise run AFTER the receive loop exits, i.e. AFTER
                 // disconnect, incorrectly transitioning back to CONNECTED.
-            } catch (e: StreamClient.WirelessConnectError) {
-                runOnUiThread {
-                    wirelessController.onConnectError(e)
-                }
             } catch (e: Exception) {
                 log("Wireless connect failed: ${e.message}")
                 runOnUiThread {
-                    wirelessController.onConnectError(StreamClient.WirelessConnectError.NetworkUnreachable)
+                    if (streamClient === client && prefs.connectionMode == ConnectionMode.WIRELESS) {
+                        wirelessController.onConnectError(
+                            e as? WirelessConnectError ?: WirelessConnectError.NetworkUnreachable,
+                        )
+                    }
                 }
             }
         }
@@ -1064,13 +1053,13 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (isConnected || connectionAttemptInProgress) return
         connectionAttemptInProgress = true
+        val client = StreamClient(host, port, applicationContext)
+        streamClient = client
+        setupStreamClientCallbacks(client)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 log("Connecting to $host:$port...")
-
-                streamClient = StreamClient(host, port, applicationContext)
-                setupStreamClientCallbacks()
-                streamClient?.connect()
+                client.connect()
             } catch (e: Exception) {
                 val errorMessage =
                     when {
@@ -1346,59 +1335,48 @@ class MainActivity : AppCompatActivity() {
         updateChecklistItem(binding.checkUsbConnected, isUsbConnected)
 
         if (automaticUsbConnect || connectionAttemptInProgress) {
-            updateChecklistItem(binding.checkMacServer, false)
-            updateMainStatus(false)
+            binding.checkMacServer.setText(R.string.check_searching)
+            binding.checkMacServer.setTextColor(getColor(R.color.muted))
             return
         }
 
         // Check Mac Server (try to connect to port)
+        val port = currentUsbPort()
         lifecycleScope.launch(Dispatchers.IO) {
             // Double-check connection state before socket test
             if (isConnected) return@launch
-
-            val port =
-                binding.portInput.text
-                    .toString()
-                    .toIntOrNull() ?: 54321
             val isServerRunning = checkServerRunning("127.0.0.1", port)
             runOnUiThread {
-                // Final check before updating UI
-                if (isConnected) return@runOnUiThread
+                // A late probe must not replace the live connection or wireless heading.
+                if (isConnected || automaticUsbConnect || !connectionDetailsVisible ||
+                    prefs.connectionMode != ConnectionMode.USB || port != currentUsbPort()
+                ) {
+                    return@runOnUiThread
+                }
 
                 updateChecklistItem(binding.checkMacServer, isServerRunning)
-
-                // Update main status indicator based on all checklist items
-                val allReady = isDeveloperModeEnabled && isAdbEnabled && isUsbConnected && isServerRunning
-                updateMainStatus(allReady)
+                val hint =
+                    when {
+                        !isDeveloperModeEnabled -> R.string.enable_developer_options
+                        !isAdbEnabled -> R.string.enable_debugging
+                        !isUsbConnected -> R.string.connect_data_cable
+                        !isServerRunning -> R.string.start_mac_server
+                        else -> R.string.usb_ready_description
+                    }
+                binding.connectionTitle.setText(
+                    if (hint == R.string.usb_ready_description) R.string.ready_to_connect else R.string.check_usb_setup,
+                )
+                binding.connectionSubtitle.setText(hint)
             }
         }
     }
 
-    private fun updateMainStatus(allReady: Boolean) {
-        binding.statusIndicator.setBackgroundResource(
-            if (allReady) {
-                R.drawable.status_indicator_green
-            } else {
-                R.drawable.status_indicator_waiting
-            },
-        )
-        if (!automaticUsbConnect && !connectionAttemptInProgress) {
-            binding.statusText.text =
-                if (allReady) "Ready to connect" else "Check the connection details below"
-        }
-    }
-
     private fun updateChecklistItem(
-        indicator: View,
+        indicator: TextView,
         isOk: Boolean,
     ) {
-        indicator.setBackgroundResource(
-            if (isOk) {
-                R.drawable.status_indicator_green
-            } else {
-                R.drawable.status_indicator_red
-            },
-        )
+        indicator.setText(if (isOk) R.string.check_ready else R.string.check_pending)
+        indicator.setTextColor(getColor(if (isOk) R.color.ink else R.color.warning))
     }
 
     private fun isUsbDataConnectionActive(): Boolean {

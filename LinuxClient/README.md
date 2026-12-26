@@ -198,9 +198,10 @@ options are rejected. The Mac retains its dedicated SSH identity across starts.
 
 ## Choose a Mac virtual display
 
-In Mac settings, choose **New extended display**, set **Virtual displays**
-to 1 through 4, then choose **Stream display**. Changing the count or selection
-restarts streaming. The desktops are arranged side by side; the protocol
+Stop the Mac server before changing the display source. Under **Display**,
+choose **Extend desktop** and set **Virtual displays** to 1 through 4. With
+more than one display, use **Stream display** to select one. Changing the count
+or selection restarts streaming. The desktops are arranged side by side; the protocol
 streams one at a time. The Linux `--display` option selects the receiving
 monitor on Linux independently of this Mac setting.
 

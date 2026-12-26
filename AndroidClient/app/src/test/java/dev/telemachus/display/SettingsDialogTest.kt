@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ScrollView
+import android.widget.TextView
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
 import org.junit.After
@@ -99,6 +100,15 @@ class SettingsDialogTest {
 
         tap(dialog.findViewById(R.id.cornerTopLeft))
         assertEquals(3, PreferencesManager(activity).settingsButtonCorner)
+        val position = dialog.findViewById<TextView>(R.id.positionName)
+        assertEquals(activity.getString(R.string.position_top_left), position.text)
+        assertTrue(dialog.findViewById<View>(R.id.cornerTopLeft).isSelected)
+        assertFalse(dialog.findViewById<View>(R.id.cornerBottomRight).isSelected)
+
+        tap(dialog.findViewById(R.id.resetSettingsButton))
+        assertEquals(0, PreferencesManager(activity).settingsButtonCorner)
+        assertEquals(activity.getString(R.string.position_bottom_right), position.text)
+        assertTrue(dialog.findViewById<View>(R.id.cornerBottomRight).isSelected)
 
         val slider = dialog.findViewById<Slider>(R.id.opacitySlider)
         val sliderBounds = bounds(slider)
@@ -107,6 +117,49 @@ class SettingsDialogTest {
         assertTrue(slider.value < originalValue)
         assertEquals(slider.value, PreferencesManager(activity).overlayOpacity, 0.0001f)
         assertTrue(dialog.isShowing)
+    }
+
+    @Test
+    fun `screen capture requires opt-in and changes immediately without letting the screen sleep`() {
+        val keepScreenOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+
+        fun streamingFlags() = activity.window.attributes.flags and (keepScreenOn or secure)
+
+        activity.setStreamingWindowState(true)
+        val toggle = dialog.findViewById<SwitchMaterial>(R.id.allowScreenCaptureSwitch)
+        assertFalse(toggle.isChecked)
+        assertEquals(keepScreenOn or secure, streamingFlags())
+
+        tap(toggle)
+        assertTrue(PreferencesManager(activity).allowScreenCapture)
+        assertEquals(
+            activity.getString(R.string.screen_capture_allowed),
+            dialog.findViewById<TextView>(R.id.captureDescription).text,
+        )
+        assertEquals(keepScreenOn, streamingFlags())
+        assertTrue(dialog.isShowing)
+
+        dialog.dismiss()
+        activity.setStreamingWindowState(false)
+        assertEquals(0, streamingFlags())
+        activity.setStreamingWindowState(true)
+        assertEquals(keepScreenOn, streamingFlags())
+        openDialog()
+        val restoredToggle = dialog.findViewById<SwitchMaterial>(R.id.allowScreenCaptureSwitch)
+        assertTrue(restoredToggle.isChecked)
+
+        tap(restoredToggle)
+        assertFalse(PreferencesManager(activity).allowScreenCapture)
+        assertEquals(
+            activity.getString(R.string.screen_capture_description),
+            dialog.findViewById<TextView>(R.id.captureDescription).text,
+        )
+        assertEquals(keepScreenOn or secure, streamingFlags())
+        activity.setStreamingWindowState(false)
+        assertEquals(0, streamingFlags())
+        activity.setStreamingWindowState(true)
+        assertEquals(keepScreenOn or secure, streamingFlags())
     }
 
     @Test

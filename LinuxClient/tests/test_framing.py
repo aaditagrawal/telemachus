@@ -229,6 +229,12 @@ class SyncScanTest(unittest.TestCase):
         )
         self.assertTrue(is_sync_frame_annexb(stream))
 
+    def test_mixed_start_codes_ignore_escaped_and_truncated_headers(self):
+        inter = b"\x00\x00\x00\x01\x02\x01\x00\x00\x03\x01\x26\x01"
+        self.assertFalse(is_sync_frame_annexb(inter))
+        self.assertFalse(is_sync_frame_annexb(inter + b"\x00\x00\x01\x26"))
+        self.assertTrue(is_sync_frame_annexb(inter + b"\x00\x00\x01\x26\x01"))
+
     def test_legacy_parser_uses_scan(self):
         (key,) = FrameParser().feed(_legacy(_idr_payload()))
         (inter,) = FrameParser().feed(_legacy(_trail_payload()))

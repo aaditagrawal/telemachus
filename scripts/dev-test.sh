@@ -20,7 +20,7 @@ echo "  OK"
 # 2. Create .app bundle from the shared package metadata
 echo "[2/5] Creating .app bundle..."
 TELEMACHUS_BINARY="$ROOT_DIR/MacHost/.build/release/Telemachus" \
-TELEMACHUS_SIGNING_IDENTITY=- \
+TELEMACHUS_ARTIFACT_SUFFIX="" \
 TELEMACHUS_SKIP_DMG=1 \
     "$ROOT_DIR/scripts/package_mac.sh" >/dev/null
 echo "  OK"

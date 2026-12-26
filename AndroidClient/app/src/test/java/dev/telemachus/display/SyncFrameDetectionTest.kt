@@ -31,6 +31,13 @@ class SyncFrameDetectionTest {
     }
 
     @Test
+    fun shorterFrameIgnoresKeyframeLeftInReusedBuffer() {
+        val buffer = annexB(0x02, 0x26)
+        assertTrue(StreamClient.isSyncFrame(buffer, buffer.size, isHevc = true))
+        assertFalse(StreamClient.isSyncFrame(buffer, annexB(0x02).size, isHevc = true))
+    }
+
+    @Test
     fun h264IdrIsSync() {
         // H.264 NAL header 0x65: type = 0x65 and 0x1F = 5 (IDR slice)
         val frame = annexB(0x65)

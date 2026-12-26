@@ -142,6 +142,9 @@ class ShortStdin:
         self.output.extend(data[:count])
         return count
 
+    def flush(self):
+        pass
+
     def close(self):
         self.closed = True
         self.release.set()

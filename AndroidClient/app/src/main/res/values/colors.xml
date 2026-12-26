@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launcher_background">#25272E</color>
+    <color name="panel">#191A1D</color>
+    <color name="panel_raised">#25262A</color>
+    <color name="ink">#F6F4EF</color>
+    <color name="muted">#B6B6BC</color>
+    <color name="accent">#FF6120</color>
+    <color name="action_text">#FF8958</color>
+    <color name="on_accent">#170E09</color>
+    <color name="divider">#38383C</color>
+    <color name="warning">#FFB48A</color>
+    <color name="danger">#FFA097</color>
 </resources>

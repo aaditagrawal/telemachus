@@ -12,6 +12,10 @@ class PreferencesManager(
         get() = prefs.getBoolean("show_stats", true)
         set(value) = prefs.edit().putBoolean("show_stats", value).apply()
 
+    var allowScreenCapture: Boolean
+        get() = prefs.getBoolean("allow_screen_capture", false)
+        set(value) = prefs.edit().putBoolean("allow_screen_capture", value).apply()
+
     var overlayOpacity: Float
         get() = prefs.getFloat("overlay_opacity", 0.8f)
         set(value) = prefs.edit().putFloat("overlay_opacity", value).apply()

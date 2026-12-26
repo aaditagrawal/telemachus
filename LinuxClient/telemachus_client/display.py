@@ -173,10 +173,7 @@ class SdlDisplay:
         self._gesture_button: Optional[int] = None
         self._gesture_count: int = 1
         self._last_touch = (0.0, 0.0, 1, 0.0, 0.0)
-        self._fps: float = 0.0
-        self._mbps: float = 0.0
-        self._rtt_ms: float = 0.0
-        self._hud_last_log: float = 0.0
+        self._next_hud_update: float = 0.0
 
     # -- open / close ----------------------------------------------------
     def open(self, video_w: int, video_h: int) -> None:
@@ -188,6 +185,7 @@ class SdlDisplay:
         self._sdl = sdl2
         self.should_quit = False
         self.has_focus = True
+        self._next_hud_update = 0.0
         self.video_w, self.video_h = video_w, video_h
         if sdl2.SDL_Init(sdl2.SDL_INIT_VIDEO) != 0:
             raise RuntimeError(
@@ -301,18 +299,18 @@ class SdlDisplay:
         sdl2.SDL_RenderPresent(self._renderer)
 
     def set_stats(self, fps: float, mbps: float, rtt_ms: float) -> None:
-        """Update HUD telemetry (window title + ~1 Hz log when enabled)."""
-        self._fps, self._mbps, self._rtt_ms = fps, mbps, rtt_ms
+        """Update the window title and log at the telemetry sample rate (~1 Hz)."""
         if not self.hud_enabled or self._sdl is None or self._window is None:
             return
+        now = time.monotonic()
+        if now < self._next_hud_update:
+            return
+        self._next_hud_update = now + 1.0
         title: bytes = (
             f"Telemachus  {fps:5.1f} fps  {mbps:5.1f} Mb/s  {rtt_ms:5.1f} ms RTT"
         ).encode()
         self._sdl.SDL_SetWindowTitle(self._window, title)
-        now: float = time.monotonic()
-        if now - self._hud_last_log >= 1.0:
-            self._hud_last_log = now
-            log.info("hud fps=%.1f mbps=%.1f rtt=%.1fms", fps, mbps, rtt_ms)
+        log.info("hud fps=%.1f mbps=%.1f rtt=%.1fms", fps, mbps, rtt_ms)
 
     # -- input ------------------------------------------------------------
     def poll(self) -> None:
@@ -350,6 +348,9 @@ class SdlDisplay:
                 # F1 toggles the HUD overlay.
                 if keysym == sdl2.SDLK_F1:
                     self.hud_enabled = not self.hud_enabled
+                    self._next_hud_update = 0.0
+                    if not self.hud_enabled:
+                        sdl2.SDL_SetWindowTitle(self._window, b"Telemachus")
                     log.info("HUD %s", "on" if self.hud_enabled else "off")
                 elif keysym == sdl2.SDLK_ESCAPE and not self.fullscreen:
                     self._release_touch()
