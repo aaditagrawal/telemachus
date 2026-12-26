@@ -86,5 +86,4 @@ class MainScreenViews private constructor(
     }
 }
 
-private inline fun <reified T : View> SparseArray<View>.requireView(id: Int): T =
-    T::class.java.cast(requireNotNull(get(id)))
+private inline fun <reified T : View> SparseArray<View>.requireView(id: Int): T = requireNotNull(get(id)) as T

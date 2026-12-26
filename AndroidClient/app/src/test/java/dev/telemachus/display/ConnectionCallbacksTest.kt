@@ -2,10 +2,12 @@ package dev.telemachus.display
 
 import android.os.Looper
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,6 +15,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35])
@@ -60,6 +67,40 @@ class ConnectionCallbacksTest {
         } finally {
             oldClient.disconnect()
             currentClient.disconnect()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun queuedChecklistProbeCannotOpenASocketAfterConnecting() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val release = CountDownLatch(1)
+        try {
+            val worker =
+                MainActivity::class.java
+                    .getDeclaredField("checklistWorker")
+                    .apply { isAccessible = true }
+                    .get(activity) as ExecutorService
+            worker.submit { release.await() }
+            ServerSocket(0).use { server ->
+                server.soTimeout = 150
+                activity.findViewById<EditText>(R.id.portInput).setText(server.localPort.toString())
+                MainActivity::class.java
+                    .getDeclaredField("connectionDetailsVisible")
+                    .apply { isAccessible = true }
+                    .setBoolean(activity, true)
+                MainActivity::class.java
+                    .getDeclaredMethod("updateChecklist")
+                    .apply { isAccessible = true }
+                    .invoke(activity)
+                activity.setStreamingWindowState(true)
+                release.countDown()
+                worker.submit {}.get(5, TimeUnit.SECONDS)
+                assertThrows(SocketTimeoutException::class.java) { server.accept().close() }
+            }
+        } finally {
+            release.countDown()
             controller.pause().stop().destroy()
         }
     }

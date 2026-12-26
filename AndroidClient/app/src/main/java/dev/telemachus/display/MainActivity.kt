@@ -70,10 +70,14 @@ class MainActivity : AppCompatActivity() {
     // Checklist status handler
     private val checklistHandler = Handler(Looper.getMainLooper())
     private var checklistRunnable: Runnable? = null
-    private var isConnected = false // Track connection state to prevent checklist conflicts
-    private var connectionAttemptInProgress = false
-    private var automaticUsbConnect = false
-    private var connectionDetailsVisible = false
+
+    @Volatile private var isConnected = false // Track connection state to prevent checklist conflicts
+
+    @Volatile private var connectionAttemptInProgress = false
+
+    @Volatile private var automaticUsbConnect = false
+
+    @Volatile private var connectionDetailsVisible = false
     private val autoConnectHandler = Handler(Looper.getMainLooper())
     private val autoConnectRunnable =
         Runnable {
@@ -1320,6 +1324,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun canProbeUsbServer(): Boolean =
+        !destroyed && !isConnected && !automaticUsbConnect && !connectionAttemptInProgress &&
+            connectionDetailsVisible && prefs.connectionMode == ConnectionMode.USB
+
     private fun updateChecklist() {
         // Diagnostics are deliberately lazy. The normal disconnected screen
         // should be calm, and a second socket probe used to compete with the
@@ -1357,18 +1365,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Check Mac Server (try to connect to port)
-        if (destroyed) return
+        if (!canProbeUsbServer()) return
         val port = currentUsbPort()
         checklistWorker.execute {
+            // A queued probe must not take the single client slot from a stream
+            // that connected after the checklist was scheduled.
+            if (!canProbeUsbServer()) return@execute
             val isServerRunning = checkServerRunning("127.0.0.1", port)
             runOnUiThread {
-                // A late probe must not replace the live connection or wireless heading.
-                if (destroyed || isConnected || automaticUsbConnect || !connectionDetailsVisible ||
-                    prefs.connectionMode != ConnectionMode.USB || port != currentUsbPort()
-                ) {
-                    return@runOnUiThread
-                }
+                if (!canProbeUsbServer() || port != currentUsbPort()) return@runOnUiThread
 
                 updateChecklistItem(binding.checkMacServer, isServerRunning)
                 val hint =
