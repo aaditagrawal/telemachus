@@ -3,10 +3,6 @@ package dev.telemachus.display
 import android.app.AppOpsManager
 import android.os.Process
 import android.provider.Settings
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +16,8 @@ import org.robolectric.annotation.Config
 import java.io.DataInputStream
 import java.io.OutputStream
 import java.net.ServerSocket
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -120,34 +118,40 @@ class TabletBrightnessTest {
     private fun session(
         wireless: Boolean = false,
         exchange: (DataInputStream, OutputStream) -> Unit,
-    ) = runBlocking {
+    ) {
         ServerSocket(0).use { server ->
             server.soTimeout = 5000
             val client = StreamClient("127.0.0.1", server.localPort, context)
             client.onTabletBrightness = { level ->
                 client.reportTabletBrightness(TabletBrightness.applyAndRead(context, level))
             }
-            val job =
-                async(Dispatchers.IO) {
-                    if (wireless) client.connectWireless(ByteArray(32), "test") else client.connect()
+            val worker = Executors.newSingleThreadExecutor()
+            try {
+                val job =
+                    worker.submit {
+                        if (wireless) client.connectWireless(ByteArray(32), "test") else client.connect()
+                    }
+                server.accept().use { peer ->
+                    peer.soTimeout = 5000
+                    val input = DataInputStream(peer.getInputStream())
+                    val output = peer.getOutputStream()
+                    if (wireless) {
+                        val request = ByteArray(41)
+                        input.readFully(request)
+                        assertArrayEquals(AuthHandshake.encodeRequest(ByteArray(32), "test"), request)
+                        output.write("SSWR\u0000".toByteArray())
+                    }
+                    val first = input.read()
+                    assertEquals(8, if (first == 9) input.read() else first)
+                    assertEquals(12, input.read())
+                    exchange(input, output)
                 }
-            server.accept().use { peer ->
-                peer.soTimeout = 5000
-                val input = DataInputStream(peer.getInputStream())
-                val output = peer.getOutputStream()
-                if (wireless) {
-                    val request = ByteArray(41)
-                    input.readFully(request)
-                    assertArrayEquals(AuthHandshake.encodeRequest(ByteArray(32), "test"), request)
-                    output.write("SSWR\u0000".toByteArray())
-                }
-                val first = input.read()
-                assertEquals(8, if (first == 9) input.read() else first)
-                assertEquals(12, input.read())
-                exchange(input, output)
+                job.get(5, TimeUnit.SECONDS)
+                assertFalse(client.brightnessActive)
+            } finally {
+                client.disconnect()
+                worker.shutdownNow()
             }
-            withTimeout(5000) { job.await() }
-            assertFalse(client.brightnessActive)
         }
     }
 }

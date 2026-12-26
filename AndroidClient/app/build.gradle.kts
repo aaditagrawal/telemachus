@@ -74,10 +74,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    buildFeatures {
-        viewBinding = true
-    }
-
     sourceSets {
         getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/oss-notices").get().asFile)
     }
@@ -193,6 +189,9 @@ kotlin {
 
 dependencies {
     constraints {
+        implementation("androidx.lifecycle:lifecycle-runtime:2.11.1") {
+            because("Keep retained AndroidX modules at their existing versions after removing the KTX root")
+        }
         implementation("com.google.guava:guava:33.7.2-android") {
             because("CVE-2026-102554 fixes unsafe collection deserialization in CameraX's transitive Guava dependency")
         }
@@ -206,8 +205,6 @@ dependencies {
     implementation("com.google.android.material:material:1.14.0")
     //noinspection GradleDependency
     implementation("androidx.constraintlayout:constraintlayout:2.2.2")
-    //noinspection GradleDependency
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
 
     // Wireless mode (0.8.0)
     // CameraX 1.4.0+ ships a 16 KB-aligned libimage_processing_util_jni.so.
